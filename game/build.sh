@@ -1,0 +1,52 @@
+#!/bin/bash
+# Build GRIDRIDER (game/gridrider.sms).
+#   build.sh        regenerate art, build
+#   build.sh run    build and open in Emulicious
+# Test builds:
+#   AUTOTEST=6 build.sh      self-playing campaign from level index 6 (0-based);
+#                            the CPU also drives player 1 and lives never run out
+#   AUTOTEST=menu build.sh   boot straight into the menu
+set -e
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/.." && pwd)"
+
+python3 "$ROOT/tools/gen_art.py"
+python3 "$ROOT/tools/png2sms.py"
+
+rm -rf "$HERE/build"
+mkdir -p "$HERE/build"
+cd "$HERE/build"
+assets2banks "$ROOT/assets" --compile
+
+# One header for every bank assets2banks produced, and matching linker args.
+BANK_ARGS=()
+: > banks.h
+for rel in bank*.rel; do
+    n="${rel#bank}"; n="${n%.rel}"
+    echo "#include \"bank$n.h\"" >> banks.h
+    BANK_ARGS+=("-Wl-b_BANK$n=0x${n}8000")
+done
+
+DEFS=()
+if [ "$AUTOTEST" = "menu" ]; then
+    DEFS=(-DAUTOMENU)
+elif [ -n "$AUTOTEST" ]; then
+    DEFS=(-DAUTOTEST -DAUTOTEST_LEVEL="$AUTOTEST")
+fi
+
+sdcc -c -mz80 --opt-code-speed "${DEFS[@]}" ../main.c
+# SMSlib.lib was built with an older SDCC, so the linker prints "Conflicting
+# sdcc options" and exits non-zero. Tolerate it and check for the output.
+set +e
+sdcc -o gridrider.ihx -mz80 --no-std-crt0 --data-loc 0xC000 \
+    "${BANK_ARGS[@]}" \
+    "$ROOT/lib/crt0_sms.rel" main.rel bank*.rel SMSlib.lib 2>&1 \
+    | grep -v -e 'Conflicting sdcc options' -e 'sdcccall(1)" in module' -e '"-mz80" in module'
+set -e
+[ -f gridrider.ihx ] || { echo "link failed"; exit 1; }
+makesms -pp gridrider.ihx ../gridrider.sms
+echo "built game/gridrider.sms"
+
+if [ "$1" = "run" ]; then
+    java -jar "$ROOT/emulicious/Emulicious.jar" "$HERE/gridrider.sms"
+fi

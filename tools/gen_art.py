@@ -8,11 +8,10 @@ png2sms.py prefers the manual copy.
 import os
 import random
 
-from sms import (CELL_FLOOR, CELL_PLAYER, CELL_RIVAL, CELL_VOID, CELL_WALL, DIAMOND_HW,
-                 FLOOR_STATES, FLOOR_TILES, floor_combo_valid,
-                 FONT_CHARS, FONT_TILES, FRAME_CRASH, FRAME_PLAYER,
-                 FRAME_RIVAL, GAME_TITLE, SHEET_COLS, SPRITE_ANCHOR,
-                 SPRITE_FRAME, SPRITE_FRAMES, blank, blit, write_indexed_png)
+from sms import (CELL_FLOOR, CELL_PLAYER, CELL_RIVAL, CELL_VOID, CYCLE_TYPES,
+                 DIAMOND_HW, FONT_CHARS, FONT_TILES, GAME_TITLE, SHEET_COLS,
+                 SHEET_ROWS, SPRITE_ANCHOR, SPRITE_FRAME, blank, blit,
+                 write_indexed_png)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "resources", "gen")
@@ -31,8 +30,12 @@ RAMPS = {
 OUTLINE = 1
 
 
-def cycle_model(body, frame):
-    """Voxel model. x: -4..4 along the bike (front = +x), y: -1..1, z: 0..4."""
+def cycle_model(body, frame, kind=0):
+    """Voxel model. x: -4..4 along the bike (front = +x), y: -1..1, z: 0..4.
+
+    kind: 0 striker (canopy), 1 sprinter (low, tail fin, twin lights),
+          2 phantom (glass shell, long canopy), 3 pulser (lit spine, dome).
+    """
     vox = {}
     glow = "glow_a" if frame == 0 else "glow_b"
     for cx in (-3, 3):  # two enclosed wheels
@@ -44,26 +47,39 @@ def cycle_model(body, frame):
                     vox[(cx + dx, y, z)] = "wheel"
         # spokes: a centre dot on one frame, two outer dots on the other
         for dx in ((0,) if frame == 0 else (-1, 1)):
-            vox[(cx + dx, -1, 1)] = "hub"
-            vox[(cx + dx, 1, 1)] = "hub"
+            vox[(cx + dx, -1, 1)] = "glow_a" if kind == 3 else "hub"
+            vox[(cx + dx, 1, 1)] = "glow_a" if kind == 3 else "hub"
+    shoulder = {0: glow, 1: "glow_a", 2: "glass", 3: body}[kind]
     for x in range(-2, 3):  # body shell between the wheels, glowing shoulders
         for y in (-1, 0, 1):
-            vox[(x, y, 1)] = body
-            vox[(x, y, 2)] = glow if y != 0 else body
+            vox[(x, y, 1)] = "glass" if kind == 2 and y != 0 else body
+            vox[(x, y, 2)] = shoulder if y != 0 else body
     for x in range(-3, 4):  # narrow spine over the top
         vox[(x, 0, 3)] = body
-    for x in (0, 1):  # canopy, slightly forward
-        vox[(x, 0, 4)] = "glass"
+        if kind == 3 and (x + frame) % 2 == 0:
+            vox[(x, 0, 3)] = "glow_a"
+    if kind == 0:
+        for x in (0, 1):  # canopy, slightly forward
+            vox[(x, 0, 4)] = "glass"
+    elif kind == 1:
+        for pos in ((-4, 0, 3), (-4, 0, 4), (-3, 0, 4)):  # tail fin
+            vox[pos] = body
+        vox[(4, 0, 1)] = "glow_a"
+    elif kind == 2:
+        for x in (-1, 0, 1, 2):
+            vox[(x, 0, 4)] = "glass"
+    else:
+        vox[(0, 0, 4)] = glow
     vox[(4, 0, 2)] = "glow_a"  # headlight
     return vox
 
 
-def render_cycle(body, heading, frame):
+def render_cycle(body, heading, frame, kind=0):
     """Project the model in 2:1 dimetric. heading: 0=SE 1=SW 2=NW 3=NE."""
     img = blank(SPRITE_FRAME, SPRITE_FRAME)
     ax, ay = SPRITE_ANCHOR
     world = {}
-    for (mx, my, z), mat in cycle_model(body, frame).items():
+    for (mx, my, z), mat in cycle_model(body, frame, kind).items():
         wx, wy = [(mx, my), (-my, mx), (-mx, -my), (my, -mx)][heading]
         world[(wx, wy, z)] = mat
     for (wx, wy, z) in sorted(world, key=lambda v: (v[0] + v[1] + v[2], v[2])):
@@ -109,17 +125,16 @@ def render_crash(step):
 
 
 def sprite_sheet():
-    rows = (SPRITE_FRAMES + SHEET_COLS - 1) // SHEET_COLS
-    sheet = blank(SHEET_COLS * SPRITE_FRAME, rows * SPRITE_FRAME)
-    frames = {}
-    for base, body in ((FRAME_PLAYER, "player"), (FRAME_RIVAL, "rival")):
-        for frame in range(2):
-            for heading in range(4):
-                frames[base + frame * 4 + heading] = render_cycle(body, heading, frame)
+    sheet = blank(SHEET_COLS * SPRITE_FRAME, SHEET_ROWS * SPRITE_FRAME)
+    for colour, body in enumerate(("player", "rival")):
+        for kind in range(CYCLE_TYPES):
+            row = colour * CYCLE_TYPES + kind
+            for frame in range(2):
+                for heading in range(4):
+                    blit(sheet, render_cycle(body, heading, frame, kind),
+                         (frame * 4 + heading) * SPRITE_FRAME, row * SPRITE_FRAME)
     for step in range(4):
-        frames[FRAME_CRASH + step] = render_crash(step)
-    for i, img in frames.items():
-        blit(sheet, img, (i % SHEET_COLS) * SPRITE_FRAME, (i // SHEET_COLS) * SPRITE_FRAME)
+        blit(sheet, render_crash(step), step * SPRITE_FRAME, (SHEET_ROWS - 1) * SPRITE_FRAME)
     return sheet
 
 
@@ -132,7 +147,6 @@ def cell_image(state):
         CELL_FLOOR: (1, 2, 1),
         CELL_PLAYER: (7, 8, 6),
         CELL_RIVAL: (10, 11, 9),
-        CELL_WALL: (13, 14, 1),
     }[state]
     for r in range(8):
         hw = DIAMOND_HW[r]
@@ -140,20 +154,16 @@ def cell_image(state):
             col = fill
             if r < 4 and (x < 8 - hw + 2 or x >= 8 + hw - 2):
                 col = edge  # upper edges: grid line / lit rim
-            elif r >= 5 and state in (CELL_PLAYER, CELL_RIVAL, CELL_WALL):
+            elif r >= 5 and state in (CELL_PLAYER, CELL_RIVAL):
                 col = low   # shaded lower part gives the trail some body
             img[r][x] = col
     if state in (CELL_PLAYER, CELL_RIVAL):
         for x in range(6, 10):
             img[3][x] = 5  # hot core
-    if state == CELL_WALL:
-        for x in range(5, 11):
-            img[2][x] = 5   # lit cap
-            img[3][x] = 4   # cyan strip under it
     return img
 
 
-CELLS = [cell_image(s) for s in range(FLOOR_STATES)]
+CELLS = [cell_image(s) for s in range(4)]
 
 
 def floor_tile(a, b, c):
@@ -174,18 +184,6 @@ def floor_tile(a, b, c):
             else:
                 tile[py][px] = CELLS[c][py - 4][px]
     return tile
-
-
-def floor_sheet():
-    sheet = blank(16 * 8, FLOOR_TILES // 16 * 8)
-    for a in range(FLOOR_STATES):
-        for b in range(FLOOR_STATES):
-            for c in range(FLOOR_STATES):
-                if not floor_combo_valid(a, b, c):
-                    continue  # never on screen; slot stays blank
-                i = a * 25 + b * 5 + c
-                blit(sheet, floor_tile(a, b, c), (i % 16) * 8, (i // 16) * 8)
-    return sheet
 
 
 def cell_state_fn_to_screen(state_at, cols, rows):
@@ -226,6 +224,7 @@ GLYPHS = {
     ".": "00000000000C0C", ":": "000C0C000C0C00", "-": "0000001F000000",
     "!": "04040404040004", "?": "0E110102040004", "/": "00010204081000",
     "'": "04040800000000", " ": "00000000000000",
+    ">": "10080402040810", "<": "02040810080402",
 }
 
 
@@ -303,14 +302,14 @@ def title_screen():
             return CELL_RIVAL
         return CELL_FLOOR
     blit(img, cell_state_fn_to_screen(state_at, 32, 8), 0, 80)
-    draw_text(img, "PRESS START", 10, 19)
+    draw_text(img, "PRESS BUTTON 1", 9, 19)
     return img
 
 
 # ------------------------------------------------------------------ main ---
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for name, img in (("sprites", sprite_sheet()), ("floor", floor_sheet()),
+    for name, img in (("sprites", sprite_sheet()), 
                       ("font", font_sheet()), ("hud", hud_sheet()),
                       ("title", title_screen())):
         write_indexed_png(os.path.join(OUT, name + ".png"), img)
