@@ -28,7 +28,7 @@ E3 = [(2, 2), (3, 2), (4, 2), (5, 2), (6, 2), (6, 3), (5, 3), (4, 3), (4, 4),
       (4, 5), (4, 6), (4, 7)]
 CYCLES = [
     (0, 0, 3, P1, lambda i, n: True),                    # striker: solid
-    (1, 0, 1, E1, lambda i, n: True),
+    (1, 4, 1, E1, lambda i, n: True),                    # shifter
     (1, 3, 3, E2, lambda i, n: i % 3 != 2 or i == n - 1),  # pulser: gaps
     (1, 2, 1, E3, lambda i, n: i >= n - 7),              # phantom: fading
 ]

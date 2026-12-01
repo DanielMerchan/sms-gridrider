@@ -39,12 +39,12 @@ static const unsigned char GfxGlowCycle[4] = { 0x3C, 0x3E, 0x3F, 0x3E };
 // cycles load whole sets at tiles 0 and 32; with up to four, load only the
 // first half of each (GFX_CYCLE_HALF_BYTES, one anim frame) at tiles 0, 16, 32, 48.
 // Crash frames always go to tile 64.
-#define GFX_CYCLE_TYPES         4
+#define GFX_CYCLE_TYPES         5
 #define GFX_CYCLE_SET_BYTES     1024
 #define GFX_CYCLE_HALF_BYTES    512
-#define GFX_CRASH_OFFSET        8192
+#define GFX_CRASH_OFFSET        10240
 #define GFX_CRASH_BYTES         512
-// Cycle types: 0=STRIKER, 1=SPRINTER, 2=PHANTOM, 3=PULSER
+// Cycle types: 0=STRIKER, 1=SPRINTER, 2=PHANTOM, 3=PULSER, 4=SHIFTER
 // Headings: 0=SE, 1=SW, 2=NW, 3=NE
 #define SPRFRAME_PLAYER         0       // + anim (0..1) * 4 + heading
 #define SPRFRAME_RIVAL          8

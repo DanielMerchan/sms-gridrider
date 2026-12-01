@@ -24,7 +24,8 @@ RAMPS = {
     "player_hi": (5, 4, 3),
     "rival": (8, 7, 6),
     "rival_hi": (9, 8, 7),
-    "tyre": (10, 10, 1),
+    "tyre": (10, 1, 1),
+    "tyre_hi": (11, 10, 10),
     "hub": (12, 12, 11),
     "glass": (12, 13, 3),
     "glow": (12, 13, 13),
@@ -34,61 +35,54 @@ OUTLINE = 1
 
 
 def cycle_model(body, frame, kind=0):
-    """Voxel model. x: -5..5 along the bike (front = +x), y: -2..2 across,
-    z: 0.. up. Kept deliberately bold: at 16x16 pixels fine detail turns to
-    noise.
+    """Voxel model of a light cycle: two big wheels in line with glowing rims,
+    a slim arched body between them and a canopy hump for the rider.
+    x: -5..5 along the bike (front = +x), y: -2..2 across, z: 0.. up.
+    Kept bold on purpose: at 16x16 pixels fine detail turns to noise.
 
-    kind: 0 striker (canopy), 1 sprinter (low, tail fin), 2 phantom (long
-          glass canopy), 3 pulser (lit ridge and dome).
+    kind: 0 striker (glass canopy), 1 sprinter (long nose, tail fin),
+          2 phantom (glass body), 3 pulser (glowing wheels and hump),
+          4 shifter (side wings).
     """
     vox = {}
     hi = body + "_hi"
-    for x in range(-5, 6):                   # hull: rounded in section, tapered ends
-        zmax = 3 if abs(x) <= 3 else 2
-        for y in range(-2, 3):
-            if abs(y) == 2 and abs(x) > 4:
-                continue
-            for z in range(1, zmax + 1):
-                if abs(y) == 2 and z == zmax:
-                    continue                 # bevel the shoulders
-                vox[(x, y, z)] = body
-    for x in range(-4, 5):                   # bright ridge along the top
-        vox[(x, 0, (3 if abs(x) <= 3 else 2) + 1)] = hi
-    for cx in (-3, 3):                       # wheels show under the hull
-        for dx in (-1, 0, 1):
-            for y in range(-2, 3):
-                vox[(cx + dx, y, 0)] = "tyre"
-            for y in (-2, 2):
-                vox[(cx + dx, y, 1)] = "tyre"
-        hub = 0 if frame == 0 else (1 if cx > 0 else -1)
-        for y in (-2, 2):
-            vox[(cx + hub, y, 1)] = "glow" if kind == 3 else "hub"
-    for x in (-1, 0, 1):                     # light strip between the wheels
-        for y in (-2, 2):
-            vox[(x, y, 1)] = "glow" if frame == 0 or kind != 3 else hi
-    if kind == 0:
-        for x in (0, 1, 2):
-            for y in (-1, 0, 1):
-                vox[(x, y, 4)] = "glass"
-        vox[(1, 0, 5)] = "glass"
-    elif kind == 1:
-        for pos in ((-5, 0, 3), (-5, 0, 4), (-5, 0, 5), (-4, 0, 5), (-4, 0, 4)):
+    rim = "glow" if kind == 3 else hi
+    shell = "glass" if kind == 2 else body
+    spokes = ((-1, 2), (1, 2)) if frame == 0 else ((0, 1), (0, 3))
+    for cx in (-3, 3):                       # thin wheels: lit rim, dark disc, hub
+        for dx in range(-2, 3):
+            for z in range(5):
+                r2 = dx * dx + (z - 2) * (z - 2)
+                if r2 > 5:
+                    continue
+                mat = rim if r2 >= 4 else "tyre"
+                if (dx, z) == (0, 2):
+                    mat = "hub"
+                elif (dx, z) in spokes:
+                    mat = "hub" if kind == 3 else "tyre_hi"
+                vox[(cx + dx, 0, z)] = mat
+    for x in range(-2, 3):                   # slim frame joining the wheels
+        vox[(x, 0, 3)] = shell
+        vox[(x, 0, 4)] = shell
+    for x in (-1, 0, 1):                     # wider shoulders: the rider's fairing
+        for y in (-1, 1):
+            vox[(x, y, 4)] = shell
+    for x in range(-3, 4):                   # spine
+        vox[(x, 0, 5)] = hi
+    hump = {0: "glass", 1: hi, 2: "glass", 3: "glow", 4: "glass"}[kind]
+    if kind != 1:                            # rider canopy
+        for x in (-1, 0, 1):
+            vox[(x, 0, 6)] = hump
+    if kind == 1:                            # low and long, with a tail fin
+        for pos in ((-4, 0, 5), (-5, 0, 5), (-5, 0, 6), (-5, 0, 7), (-4, 0, 6), (4, 0, 5)):
             vox[pos] = hi
-        vox[(2, 0, 4)] = "glass"
-    elif kind == 2:
-        for x in range(-2, 4):
-            for y in (-1, 0, 1):
-                vox[(x, y, 4)] = "glass"
-    else:
-        for x in range(-4, 5):
-            if (x + frame) % 2 == 0:
-                vox[(x, 0, (3 if abs(x) <= 3 else 2) + 1)] = "glow"
-        for y in (-1, 0, 1):
-            vox[(0, y, 4)] = "glow"
-        vox[(0, 0, 5)] = "glow"
-    for y in (-1, 0, 1):
-        vox[(5, y, 2)] = "glow"              # headlight bar
-    vox[(-5, 0, 2)] = "tail"
+        vox[(1, 0, 6)] = "glass"
+    if kind == 4:                            # stubby wings for the side-jump
+        for y in (-2, 2):
+            vox[(0, y, 4)] = hi
+            vox[(-1, y, 4)] = "glow"
+    vox[(5, 0, 3)] = "glow"                  # headlight
+    vox[(-5, 0, 3)] = "tail"
     return vox
 
 

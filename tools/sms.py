@@ -72,15 +72,15 @@ FONT_CHARS = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-!?/'><"
 FONT_TILES = 48  # padded
 
 # Sprite sheet: 16x16 frames, 8 per row.
-# Rows 0..7 are cycle sets: row = colour * CYCLE_TYPES + type, colour 0 is
+# The first CYCLE_SETS rows are cycle sets: row = colour * CYCLE_TYPES + type, colour 0 is
 # player 1 (blue), colour 1 is player 2 / CPU (orange); the 8 frames in a row
-# are anim_frame * 4 + heading. Row 8 holds the 4 crash frames.
+# are anim_frame * 4 + heading. The last row holds the 4 crash frames.
 # Only two cycle sets are in VRAM at a time (loaded per match).
 SPRITE_FRAME = 16
 SHEET_COLS = 8
-CYCLE_TYPES = 4
+CYCLE_TYPES = 5
 CYCLE_SETS = 2 * CYCLE_TYPES
-CYCLE_TYPE_NAMES = ["STRIKER", "SPRINTER", "PHANTOM", "PULSER"]
+CYCLE_TYPE_NAMES = ["STRIKER", "SPRINTER", "PHANTOM", "PULSER", "SHIFTER"]
 SHEET_ROWS = CYCLE_SETS + 1
 # VRAM frame slots: frame index = base + anim_frame * 4 + heading
 FRAME_PLAYER = 0   # 8 frames, whichever set player 1 picked
