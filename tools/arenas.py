@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Arena layouts and the 3D scenery renderer.
 
-Each arena is a 16x16 cell grid: a wall ring plus optional blocks and pits
-inside.
+An arena is a square cell grid: a wall ring plus optional blocks and pits
+inside. There are two sizes: SMALL (16x16, fits the screen, used by 2P
+versus) and BIG (32x32, a 528x280 pixel world the campaign scrolls over).
 Walls are drawn as raised prisms (real height, painted back to front), so
 they cannot be expressed per cell. Instead the whole static scenery is
 rendered here, and every 8x8 screen tile is described as a *class*:
@@ -20,32 +21,75 @@ import os
 
 from sms import BG_NEON, BG_WALL_SHADE, DIAMOND_HW, PALETTE_BG_RGB, write_rgb_png
 
-N = 16                 # cells per side, ring included
-U0, V0 = 16, 10        # screen position of cell (0, 0); U0 + V0 must be even
-ROW_TOP, ROWS = 3, 19  # tile rows the arena may touch
+from collections import namedtuple
 
 FLOOR, TRAIL1, TRAIL2, WALL = 0, 1, 2, 3   # run-time cell states
+STRIDE = 32            # the game stores the grid as rows of 32 cells
 
-# Heading: 0=SE (+cx) 1=SW (+cy) 2=NW (-cx) 3=NE (-cy)
-# Start cell and heading for up to four cycles: player 1 first, then the
-# player 2 / first CPU corner, then the extra CPU corners.
-STARTS = ((2, 13, 3), (13, 2, 1), (13, 13, 2), (2, 2, 0))
+# n:        cells per side, ring included
+# u0, v0:   position of cell (0, 0) in half-tile units; both must be even
+# w, h:     size of the world in 8x8 tiles
+# row_top, rows: tile rows the scenery may touch (the rest stays blank)
+# starts:   start cell and heading for up to four cycles: player 1 first,
+#           then the player 2 / first CPU corner, then the extra CPU corners.
+#           Heading: 0=SE (+cx) 1=SW (+cy) 2=NW (-cx) 3=NE (-cy)
+#           Every start is next to one of the two far walls, heading away
+#           from it; the wall cell behind it is drawn as a door (doors_of).
+#           (The near walls are flat and their inner faces are hidden, so a
+#           door there could not be seen.) Doors on a wall are an even number
+#           of cells apart so that they reuse the same tiles.
+Geo = namedtuple("Geo", "n u0 v0 w h row_top rows starts")
+
+# Fits the 32x24 screen; rows 0..2 and 22..23 are left for the HUD.
+SMALL = Geo(16, 16, 10, 32, 24, 3, 19,
+            ((1, 13, 0), (13, 1, 1), (1, 3, 0), (9, 1, 1)))
+# Scrolls. Tile column 1 is empty on purpose: the left screen column is
+# blanked while scrolling, so the camera never goes left of x = 8.
+BIG = Geo(32, 34, 4, 66, 35, 0, 35,
+          ((1, 21, 0), (21, 1, 1), (1, 9, 0), (13, 1, 1)))
+SIZES = (SMALL, BIG)
 
 FORT = [(x, y, x, y) for x in range(5, 11) for y in range(5, 11)
         if (x in (5, 10) or y in (5, 10))
         and (x, y) not in ((7, 5), (8, 5), (7, 10), (8, 10),
                            (5, 7), (5, 8), (10, 7), (10, 8))]
 
-# name, raised blocks, pits; both are lists of (cx0, cy0, cx1, cy1) inclusive
+
+def sym4(rects, n=32):
+    """Mirror rectangles into all four quadrants of an n x n grid."""
+    out = set()
+    m = n - 1
+    for x0, y0, x1, y1 in rects:
+        out |= {(x0, y0, x1, y1), (m - x1, y0, m - x0, y1),
+                (x0, m - y1, x1, m - y0), (m - x1, m - y1, m - x0, m - y0)}
+    return sorted(out)
+
+
+BIG_FORT = [(x, y, x, y) for x in range(10, 22) for y in range(10, 22)
+            if (x in (10, 21) or y in (10, 21))
+            and not (14 <= x <= 17 or 14 <= y <= 17)]
+
+# geometry, name, raised blocks, pits; both are lists of (cx0, cy0, cx1, cy1)
+# inclusive. The small arenas come first: 2P versus picks from them.
 ARENAS = [
-    ("OPEN", [], []),
-    ("PILLARS", [(4, 4, 5, 5), (10, 4, 11, 5), (4, 10, 5, 11), (10, 10, 11, 11)], []),
-    ("PITS", [], [(7, 7, 8, 8), (4, 4, 4, 4), (11, 4, 11, 4), (4, 11, 4, 11), (11, 11, 11, 11)]),
-    ("CROSS", [(7, 3, 8, 5), (7, 10, 8, 12), (3, 7, 5, 8), (10, 7, 12, 8)], []),
-    ("GATES", [(1, 5, 9, 5), (6, 10, 14, 10)], []),
-    ("BRIDGES", [], [(1, 7, 2, 8), (5, 7, 10, 8), (13, 7, 14, 8)]),
-    ("FORTRESS", FORT, []),
+    (SMALL, "OPEN", [], []),
+    (SMALL, "PILLARS", [(4, 4, 5, 5), (10, 4, 11, 5), (4, 10, 5, 11), (10, 10, 11, 11)], []),
+    (SMALL, "PITS", [], [(7, 7, 8, 8), (4, 4, 4, 4), (11, 4, 11, 4), (4, 11, 4, 11), (11, 11, 11, 11)]),
+    (SMALL, "CROSS", [(7, 3, 8, 5), (7, 10, 8, 12), (3, 7, 5, 8), (10, 7, 12, 8)], []),
+    (SMALL, "GATES", [(1, 5, 9, 5), (6, 10, 14, 10)], []),
+    (SMALL, "BRIDGES", [], [(1, 7, 2, 8), (5, 7, 10, 8), (13, 7, 14, 8)]),
+    (SMALL, "FORTRESS", FORT, []),
+
+    (BIG, "OPEN", [], []),
+    (BIG, "PILLARS", sym4([(8, 8, 9, 9), (14, 8, 15, 9), (8, 14, 9, 15), (14, 14, 15, 15)]), []),
+    (BIG, "PITS", [], [(14, 14, 17, 17)] + sym4([(8, 8, 9, 9), (15, 5, 15, 5), (5, 15, 5, 15),
+                                                 (12, 12, 12, 12)])),
+    (BIG, "CROSS", [(15, 4, 16, 11), (15, 20, 16, 27), (4, 15, 11, 16), (20, 15, 27, 16)], []),
+    (BIG, "GATES", [(1, 8, 20, 8), (11, 23, 30, 23), (10, 15, 21, 16)], []),
+    (BIG, "BRIDGES", [], [(1, 15, 5, 16), (9, 15, 14, 16), (17, 15, 22, 16), (26, 15, 30, 16)]),
+    (BIG, "FORTRESS", BIG_FORT + sym4([(7, 7, 8, 8)]), []),
 ]
+SMALL_COUNT = sum(1 for a in ARENAS if a[0] is SMALL)
 
 # ---- scenery colours (background palette indices)
 C_TOP, C_TOP_EDGE = 14, 5
@@ -94,7 +138,8 @@ for _x in range(16):
 PIT = 4   # tool-side only: the game sees pits as CELL_WALL (blocked)
 
 
-def grid_of(blocks, pits):
+def grid_of(geo, blocks, pits):
+    N = geo.n
     g = [[FLOOR] * N for _ in range(N)]
     for i in range(N):
         g[0][i] = g[N - 1][i] = g[i][0] = g[i][N - 1] = WALL
@@ -104,13 +149,26 @@ def grid_of(blocks, pits):
                 for x in range(x0, x1 + 1):
                     g[y][x] = kind
     dirs = ((1, 0), (0, 1), (-1, 0), (0, -1))
-    for cx, cy, d in STARTS:
+    for cx, cy, d in geo.starts:
         for step in range(4):   # every cycle needs a clear runway
             assert g[cy + dirs[d][1] * step][cx + dirs[d][0] * step] == FLOOR, "start is blocked"
     return g
 
 
-def prism_style(cx, cy):
+DIRS = ((1, 0), (0, 1), (-1, 0), (0, -1))
+
+
+def doors_of(geo):
+    """The wall cell behind each start position."""
+    doors = []
+    for cx, cy, d in geo.starts:
+        door = (cx - DIRS[d][0], cy - DIRS[d][1])
+        assert (door[0] == 0) != (door[1] == 0), "start is not next to a far wall"
+        doors.append(door)
+    return doors
+
+
+def prism_style(N, cx, cy):
     """(height, drop below the footprint, top, top edge) for a wall cell."""
     far = cx == 0 or cy == 0
     near = cx == N - 1 or cy == N - 1
@@ -125,9 +183,11 @@ def prism_style(cx, cy):
     return H_BLOCK, 0, C_BLOCK_TOP, C_BLOCK_EDGE
 
 
-def render_static(grid):
-    """256x192 canvas: palette index for scenery pixels, None elsewhere."""
-    img = [[None] * 256 for _ in range(192)]
+def render_static(geo, grid):
+    """World-sized canvas: palette index for scenery pixels, None elsewhere."""
+    N, U0, V0 = geo.n, geo.u0, geo.v0
+    PW, PH = geo.w * 8, geo.h * 8
+    img = [[None] * PW for _ in range(PH)]
     # Pits: the slab's cut faces show along the two far edges of the hole.
     for cy in range(N):
         for cx in range(N):
@@ -143,13 +203,18 @@ def render_static(grid):
                     cut = solid != PIT and y < ylo + SLAB
                     img[by + y][bx + x] = C_PIT_FACE if cut else 0
     walls = [(cx + cy, cx, cy) for cy in range(N) for cx in range(N) if grid[cy][cx] == WALL]
+    doors = doors_of(geo)
     for _, cx, cy in sorted(walls):                 # back to front
-        h, drop, top, edge = prism_style(cx, cy)
+        h, drop, top, edge = prism_style(N, cx, cy)
+        door = (cx, cy) in doors
+        if door:                                    # lit pad on top of the wall
+            top, edge = C_BLOCK_TOP, C_BLOCK_EDGE
+            assert h == H_FAR
         bx, by = 8 * (cx - cy + U0) - 8, 4 * (cx + cy + V0)
         ring = cx in (0, N - 1) or cy in (0, N - 1)
         for x in range(16):
             px = bx + x
-            if COL[x] is None or not 0 <= px < 256:
+            if COL[x] is None or not 0 <= px < PW:
                 continue
             ylo, yhi = COL[x]
             total = h + drop
@@ -166,9 +231,16 @@ def render_static(grid):
                         col = BG_NEON                             # pylon bands
                     elif h == H_FAR and rel == 2:
                         col = BG_NEON                             # neon strip
+                if door and lit == (cy == 0):
+                    # Doorway in the face that looks into the arena.
+                    xx = 7 - x if lit else x - 8                  # 0 at the prism's middle
+                    if 2 <= xx <= 5 and rel >= 3:
+                        col = 0                                   # opening
+                    elif 1 <= xx <= 6 and rel >= 2:
+                        col = C_BLOCK_EDGE                        # frame
                 if y == yhi + drop and not ring:
                     col = C_BASE                                  # contact line
-                if 0 <= by + y < 192:
+                if 0 <= by + y < PH:
                     img[by + y][px] = col
             for y in range(ylo - h, yhi - h + 1):                 # top face
                 col = edge if y == ylo - h else top
@@ -177,17 +249,18 @@ def render_static(grid):
                     col = C_LEFT                                  # rivet
                 elif top == C_BLOCK_TOP and 5 <= x <= 10 and yd in (3, 4):
                     col = C_BLOCK_EDGE                            # light panel
-                if 0 <= by + y < 192:
+                if 0 <= by + y < PH:
                     img[by + y][px] = col
         if top == C_PYLON_TOP:                                    # glowing core
             for x in range(6, 10):
                 y = by + 3 - h
-                if 0 <= y < 192 and 0 <= bx + x < 256:
+                if 0 <= y < PH and 0 <= bx + x < PW:
                     img[y][bx + x] = C_PYLON_CORE
     return img
 
 
-def cell_of(u, v):
+def cell_of(geo, u, v):
+    U0, V0 = geo.u0, geo.v0
     cx, cy = (u - U0 + v - V0) // 2, (v - V0 - (u - U0)) // 2
     return cx, cy
 
@@ -220,10 +293,13 @@ STARS = [
 ]
 
 
-def star_template(tx, ty, seed):
+def star_template(geo, tx, ty, seed):
     """A star tile for some of the tiles that are entirely outside the grid."""
+    N = geo.n
+    if not geo.row_top <= ty < geo.row_top + geo.rows:
+        return None
     for u, v in tile_cells(tx, ty):
-        cx, cy = cell_of(u, v)
+        cx, cy = cell_of(geo, u, v)
         if -1 <= cx <= N and -1 <= cy <= N:
             return None
     h = (tx * 73 + ty * 151 + seed * 37) % 23
@@ -235,8 +311,9 @@ def star_template(tx, ty, seed):
     return tuple(flat)
 
 
-def tile_template(grid, static, tx, ty):
+def tile_template(geo, grid, static, tx, ty):
     """64 entries: a palette index, or (slot, dx, dy) for a live-cell pixel."""
+    N = geo.n
     cells = tile_cells(tx, ty)
     out = []
     for py in range(8):
@@ -246,7 +323,7 @@ def tile_template(grid, static, tx, ty):
                 out.append(s)
                 continue
             slot, dx, dy = pixel_source(tx, px, py)
-            cx, cy = cell_of(*cells[slot])
+            cx, cy = cell_of(geo, *cells[slot])
             if 0 <= cx < N and 0 <= cy < N and grid[cy][cx] == FLOOR:
                 out.append((slot, dx, dy))
             else:
@@ -262,53 +339,80 @@ def template_tile(tpl, states):
 
 def build():
     """Returns dict with:
-       classes: list of (template, (ma, mb, mc), offset)
+       classes: list of (template, (ma, mb, mc), offset). Classes without live
+                cells come first (n_static of them), so for those the class
+                number is also the entry index.
        tiles:   list of 8x8 tiles in class order, NOT yet deduplicated;
                 entry index = offset + a*ma + b*mb + c*mc
-       arenas:  list of dict(name, grid, classmap[ROWS*32], starts)
+       arenas:  list of dict(name, geo, grid, classmap[h*w], static)
     """
-    classes, class_ids, entries, arenas = [], {}, [], []
-    for name, blocks, pits in ARENAS:
-        grid = grid_of(blocks, pits)
-        static = render_static(grid)
-        for y in list(range(0, ROW_TOP * 8)) + list(range((ROW_TOP + ROWS) * 8, 192)):
-            assert all(p is None for p in static[y]), f"{name}: scenery leaves the arena rows"
+    templates, ids, arenas = [], {}, []
+    for geo, name, blocks, pits in ARENAS:
+        assert geo.u0 % 2 == 0 and geo.v0 % 2 == 0
+        grid = grid_of(geo, blocks, pits)
+        static = render_static(geo, grid)
+        for y in range(geo.h * 8):
+            if not geo.row_top * 8 <= y < (geo.row_top + geo.rows) * 8:
+                assert all(p is None for p in static[y]), f"{name}: scenery leaves the arena rows"
+        if geo is BIG:
+            for row in static:
+                assert all(p is None for p in row[:16]), f"{name}: scenery in the two left columns"
         cmap = []
-        for ty in range(ROW_TOP, ROW_TOP + ROWS):
-            for tx in range(32):
-                tpl = tile_template(grid, static, tx, ty)
+        for ty in range(geo.h):
+            for tx in range(geo.w):
+                tpl = tile_template(geo, grid, static, tx, ty)
                 if not any(tpl):
-                    tpl = star_template(tx, ty, len(arenas)) or tpl
-                if tpl not in class_ids:
-                    live = sorted({e[0] for e in tpl if not isinstance(e, int)})
-                    mult, m = [0, 0, 0], 1
-                    for slot in reversed(live):
-                        mult[slot] = m
-                        m *= 3
-                    class_ids[tpl] = len(classes)
-                    classes.append((tpl, tuple(mult), len(entries)))
-                    for i in range(m):
-                        states, rest = [0, 0, 0], i
-                        for slot in live:
-                            states[slot] = rest // mult[slot]
-                            rest %= mult[slot]
-                        entries.append(template_tile(tpl, states))
-                cmap.append(class_ids[tpl])
-        arenas.append(dict(name=name, grid=grid, classmap=cmap, static=static,
-                           starts=STARTS))
-    return dict(classes=classes, tiles=entries, arenas=arenas)
+                    tpl = star_template(geo, tx, ty, len(arenas)) or tpl
+                if tpl not in ids:
+                    ids[tpl] = len(templates)
+                    templates.append(tpl)
+                cmap.append(ids[tpl])
+        arenas.append(dict(name=name, geo=geo, grid=grid, classmap=cmap, static=static))
+
+    def live_of(tpl):
+        return sorted({e[0] for e in tpl if not isinstance(e, int)})
+
+    order = sorted(range(len(templates)), key=lambda i: (bool(live_of(templates[i])), i))
+    renumber = {old: new for new, old in enumerate(order)}
+    classes, entries = [], []
+    for old in order:
+        tpl = templates[old]
+        live = live_of(tpl)
+        mult, m = [0, 0, 0], 1
+        for slot in reversed(live):
+            mult[slot] = m
+            m *= 3
+        classes.append((tpl, tuple(mult), len(entries)))
+        for i in range(m):
+            states, rest = [0, 0, 0], i
+            for slot in live:
+                states[slot] = rest // mult[slot]
+                rest %= mult[slot]
+            entries.append(template_tile(tpl, states))
+    for a in arenas:
+        a["classmap"] = [renumber[c] for c in a["classmap"]]
+    n_static = sum(1 for tpl in templates if not live_of(tpl))
+    for a in arenas:                    # entries (tile pictures) each arena can show
+        used = set()
+        for c in set(a["classmap"]):
+            _, mult, off = classes[c]
+            used.update(range(off, off + 3 ** sum(1 for m in mult if m)))
+        a["entries"] = used
+    assert all(classes[i][2] == i for i in range(n_static))
+    return dict(classes=classes, tiles=entries, arenas=arenas, n_static=n_static)
 
 
 def render_arena(data, arena, state_at=lambda cx, cy: FLOOR):
-    """Full 256x192 picture of an arena (palette indices), for previews."""
-    img = [[0] * 256 for _ in range(192)]
+    """Full picture of an arena's world (palette indices), for previews."""
+    geo = arena["geo"]
+    img = [[0] * (geo.w * 8) for _ in range(geo.h * 8)]
     for n, cid in enumerate(arena["classmap"]):
-        tx, ty = n % 32, ROW_TOP + n // 32
+        tx, ty = n % geo.w, n // geo.w
         tpl, mult, off = data["classes"][cid]
         states = []
         for u, v in tile_cells(tx, ty):
-            cx, cy = cell_of(u, v)
-            ok = 0 <= cx < N and 0 <= cy < N and arena["grid"][cy][cx] == FLOOR
+            cx, cy = cell_of(geo, u, v)
+            ok = 0 <= cx < geo.n and 0 <= cy < geo.n and arena["grid"][cy][cx] == FLOOR
             states.append(state_at(cx, cy) if ok else 0)
         tile = data["tiles"][off + sum(s * m for s, m in zip(states, mult))]
         for y in range(8):
@@ -316,20 +420,30 @@ def render_arena(data, arena, state_at=lambda cx, cy: FLOOR):
     return img
 
 
+def file_stem(arena):
+    """arena_s_open / arena_b_open: used for asset and preview file names."""
+    return f"arena_{'s' if arena['geo'] is SMALL else 'b'}_{arena['name'].lower()}"
+
+
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     data = build()
-    print(f"{len(data['classes'])} tile classes, {len(data['tiles'])} class tiles")
+    print(f"{len(data['classes'])} tile classes ({data['n_static']} static), "
+          f"{len(data['tiles'])} class tiles")
     for arena in data["arenas"]:
+        n = arena["geo"].n
+
         def demo(cx, cy):
-            if cy == 12 and 2 <= cx <= 9:
+            if cy == n - 4 and 2 <= cx <= n // 2 + 1:
                 return TRAIL1
-            if cx == 12 and 3 <= cy <= 13:
+            if cx == n - 4 and 3 <= cy <= n - 3:
                 return TRAIL2
             return FLOOR
         img = render_arena(data, arena, demo)
-        rgb = [[PALETTE_BG_RGB[c] for c in row for _ in range(3)] for row in img for _ in range(3)]
-        path = os.path.join(root, "resources", "gen", f"arena_{arena['name'].lower()}.png")
+        scale = 3 if arena["geo"] is SMALL else 2
+        rgb = [[PALETTE_BG_RGB[c] for c in row for _ in range(scale)]
+               for row in img for _ in range(scale)]
+        path = os.path.join(root, "resources", "gen", file_stem(arena) + ".png")
         write_rgb_png(path, rgb)
         print("wrote", os.path.relpath(path, root))
 

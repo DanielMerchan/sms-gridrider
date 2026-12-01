@@ -6,7 +6,7 @@ An isometric trail game for the **Sega Master System**, written in C with
 Cycles race over a walled grid and each one leaves a trail behind it. Touch a
 wall, a pit, a trail or another cycle and you crash. Outlast everyone else.
 
-![Level 7: Fortress, three CPU cycles](resources/screenshot.png)
+![Level 7: Fortress, three CPU cycles; the diamond on the right edge marks one that is off the screen](resources/screenshot.png)
 
 ![Title screen](resources/title.png)
 
@@ -18,8 +18,18 @@ emulator capture.*
 
 | Mode | Players | What happens |
 |------|---------|--------------|
-| **Campaign** | 1 | 8 levels. Each level sets the arena and the CPU cycles you face (1 to 3 of them, of different types). You pick your own cycle. 3 lives; crash and you replay the level. |
-| **2P Versus** | 2 | Both players pick a cycle and an arena. The survivor of each round scores; first to 5 wins. A double crash is a draw. |
+| **Campaign** | 1 | 8 levels on big 32x32 arenas, about four screens in area: the view scrolls to follow your cycle. Each level sets the arena and the CPU cycles you face (1 to 3 of them, of different types). You pick your own cycle. 3 lives; crash and you replay the level. |
+| **2P Versus** | 2 | Both players pick a cycle and one of the 16x16 arenas, which fit on one screen so both players are always in view. The survivor of each round scores; first to 5 wins. A double crash is a draw. |
+
+Every cycle starts in front of a door in one of the two far walls (a lit pad
+on top of the wall with a doorway below it) and rides out into the arena:
+player 1 from the left wall, player 2 or the first CPU cycle from the right
+wall, and any further CPU cycles from a second door on each.
+
+In the campaign a CPU cycle that is off the screen is shown as a small orange
+diamond on the screen edge, in its direction. The level, arena name and lives
+are shown over the picture while the round is waiting to start (READY!) and
+when the game ends, and are taken away during play.
 
 ### Cycle types
 
@@ -44,8 +54,8 @@ emulator capture.*
 | 7 | Fortress | Striker, Pulser, Shifter |
 | 8 | Open | Sprinter, Phantom, Shifter |
 
-Levels are a table at the top of `game/main.c` (`Levels[]`), so they are easy
-to reorder or extend.
+The campaign uses the big version of each arena. Levels are a table at the
+top of `game/main.c` (`Levels[]`), so they are easy to reorder or extend.
 
 ## Controls
 
@@ -104,6 +114,7 @@ Test builds:
 
 ```sh
 AUTOTEST=6 ./game/build.sh run     # self-playing campaign from level 7 (index is 0-based)
+AUTOTEST=v3 ./game/build.sh run    # self-playing 2P versus on arena 3
 AUTOTEST=menu ./game/build.sh run  # boot straight into the menu
 ```
 
@@ -119,8 +130,9 @@ tools/          art pipeline (Python)
   music.py        songs for the PSG music player, writes music_data.h
   screenshot.py   composes the README pictures in resources/
 assets/         generated binaries, packed into ROM banks by assets2banks
-resources/gen/  generated PNGs and previews (contact_sheet.png, arena_*.png)
-gfx_ids.h       generated: tile ids, metasprites, arena tables
+resources/gen/  generated PNGs and previews (contact_sheet.png; arena_s_*.png
+                are the small arenas, arena_b_*.png the big ones)
+gfx_ids.h       generated: tile ids, sprite layout, arena tables
 music_data.h    generated: note table and songs
 lib/            devkitSMS headers and crt0
 emulicious/     bundled emulator
@@ -139,9 +151,12 @@ background (font, HUD, title, arenas) and a separate 16 for sprites.
 The cycles are small voxel models rasterised with a depth buffer at 4x
 resolution and reduced to 16x16 pixels, one set per cycle type and colour.
 
-To add an arena, add an entry to `ARENAS` in `tools/arenas.py` (raised blocks
-and pits are rectangles of cells) and rebuild. The tool checks that every
-start position has a clear runway and that the tile set still fits in VRAM.
+To add an arena, add an entry to `ARENAS` in `tools/arenas.py` and rebuild:
+pick `SMALL` (16x16, one screen, offered in versus) or `BIG` (32x32,
+scrolling, for campaign levels) and list the raised blocks and pits as
+rectangles of cells. The start positions and their doors are set per size
+(`SMALL` and `BIG` at the top of the file). The tool checks that every start
+position has a clear runway and that the tile set still fits in VRAM.
 
 ## How the 3D arenas work
 
@@ -154,10 +169,36 @@ so walls with real height cannot be composed at run time. Instead:
   pixels plus the pixels of up to three floor cells that show through.
 - A floor cell is floor, player-1 trail or CPU / player-2 trail, so a class
   with *k* live cells needs 3^k tiles. Classes and tiles are deduplicated
-  across all arenas (currently 100 classes, 288 tiles of 317 available).
-- At run time the game redraws the 2 or 4 tiles a cell touches by looking up
-  `class -> tile` for the current cell states (`ArenaClassInfo`,
-  `ArenaClassTiles` in `gfx_ids.h`).
+  across all arenas (currently 120 classes). Small and big arenas each load
+  their own tile set, since only one size is on screen at a time (currently
+  313 and 305 tiles of 315 available).
+- At run time the game keeps, for every tile of the arena, its index into
+  the table of tile pictures (`World[]` in `game/main.c`, `ArenaClassTiles`
+  in `gfx_ids.h`). When a cell changes state, the 2 or 4 tiles that show it
+  move by a fixed amount in that table, so drawing a trail costs a few
+  additions per tile.
+
+## Scrolling
+
+A big arena is a world of 66x35 tiles (528x280 pixels); the screen shows
+248x192 of it. The camera follows player 1, moves at most 4 pixels a frame
+and stops at the world's edges.
+
+The hardware tilemap is 32x28 tiles and wraps around, so it always holds the
+part of the world around the camera. When the camera crosses a tile boundary,
+the new column and / or row is looked up in `World[]` during the frame and
+copied to the tilemap in the next vertical blank, at the same moment as the
+new scroll position and the sprite positions. The leftmost 8 pixels of the
+screen are blanked while scrolling (a standard Master System technique): the
+tilemap is exactly as wide as the screen, and that strip hides the column
+being replaced.
+
+Arena data lives in banked ROM (`assets/arena_*.bin`): the starting tilemap,
+the class of every tile and the cell grid. The ROM is 144 KB of a 256 KB image.
+
+The CPU cycles plan their next move a few frames before they reach a cell,
+each on a different frame, so that several of them never have to look around
+on the same frame.
 
 ### Colour effects
 
@@ -193,6 +234,10 @@ on those screens.
 
 - The music is simple three-voice PSG with plucked envelopes and a noise
   drum track; sound effects briefly cut the third voice and the drums.
+- Versus arenas are limited to one screen: there is one camera, so two
+  players could not both stay in view on a scrolling arena.
+- With three CPU cycles a frame now and then takes longer than 1/60 s (about
+  1 frame in 100 in a self-playing test), which shows as a very brief hitch.
 - With three or four cycles on screen the cycles lose their two-frame
   animation, because VRAM only has room for one frame each.
 - Cycles are always drawn in front of walls and blocks, even when they are
