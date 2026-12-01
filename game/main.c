@@ -35,18 +35,21 @@ typedef struct {
     unsigned char steps;    // frames to cross one cell (lower = faster)
     unsigned char trail;
     unsigned char len;
+    unsigned char jump;     // can side-jump: one cell forward and one sideways
 } CycleType;
 
 #define TYPE_STRIKER   0
 #define TYPE_SPRINTER  1
 #define TYPE_PHANTOM   2
 #define TYPE_PULSER    3
+#define TYPE_SHIFTER   4
 
 static const CycleType CycleTypes[GFX_CYCLE_TYPES] = {
-    { "STRIKER",  "BALANCED - SOLID TRAIL", 10, TRAIL_SOLID, 0 },
-    { "SPRINTER", "FAST - SOLID TRAIL",     7,  TRAIL_SOLID, 0 },
-    { "PHANTOM",  "TRAIL FADES BEHIND IT",  9,  TRAIL_FADE,  20 },
-    { "PULSER",   "TRAIL HAS GAPS",         9,  TRAIL_DASH,  0 },
+    { "STRIKER",  "BALANCED - SOLID TRAIL",  10, TRAIL_SOLID, 0,  0 },
+    { "SPRINTER", "FAST - SOLID TRAIL",      7,  TRAIL_SOLID, 0,  0 },
+    { "PHANTOM",  "TRAIL FADES BEHIND IT",   9,  TRAIL_FADE,  20, 0 },
+    { "PULSER",   "TRAIL HAS GAPS",          9,  TRAIL_DASH,  0,  0 },
+    { "SHIFTER",  "BUTTONS 1/2: SIDE-JUMP",  10, TRAIL_SOLID, 0,  1 },
 };
 
 // Campaign: arena, number of CPU cycles, and the type of each.
@@ -58,13 +61,13 @@ typedef struct {
 
 static const Level Levels[] = {
     { ARENA_OPEN,     1, { TYPE_STRIKER,  0, 0 } },
-    { ARENA_PILLARS,  1, { TYPE_SPRINTER, 0, 0 } },
-    { ARENA_PITS,     2, { TYPE_STRIKER,  TYPE_STRIKER, 0 } },
+    { ARENA_PILLARS,  1, { TYPE_PULSER,   0, 0 } },
+    { ARENA_PITS,     2, { TYPE_STRIKER,  TYPE_SHIFTER, 0 } },
     { ARENA_CROSS,    2, { TYPE_PHANTOM,  TYPE_STRIKER, 0 } },
-    { ARENA_GATES,    2, { TYPE_PULSER,   TYPE_PULSER, 0 } },
-    { ARENA_BRIDGES,  2, { TYPE_SPRINTER, TYPE_PHANTOM, 0 } },
-    { ARENA_FORTRESS, 3, { TYPE_STRIKER,  TYPE_PULSER, TYPE_PHANTOM } },
-    { ARENA_OPEN,     3, { TYPE_SPRINTER, TYPE_SPRINTER, TYPE_SPRINTER } },
+    { ARENA_GATES,    2, { TYPE_SPRINTER, TYPE_PULSER, 0 } },
+    { ARENA_BRIDGES,  2, { TYPE_SHIFTER,  TYPE_PHANTOM, 0 } },
+    { ARENA_FORTRESS, 3, { TYPE_STRIKER,  TYPE_PULSER, TYPE_SHIFTER } },
+    { ARENA_OPEN,     3, { TYPE_SPRINTER, TYPE_PHANTOM, TYPE_SHIFTER } },
 };
 #define LEVEL_COUNT (sizeof(Levels) / sizeof(Levels[0]))
 
@@ -72,9 +75,6 @@ static const char FontChars[] = GFX_FONT_CHARS;
 // Heading -> cell delta. 0=SE(+cx) 1=SW(+cy) 2=NW(-cx) 3=NE(-cy)
 static const signed char DirCX[4] = {1, 0, -1, 0};
 static const signed char DirCY[4] = {0, 1, 0, -1};
-// Heading -> screen direction signs
-static const signed char DirSX[4] = {1, -1, -1, 1};
-static const signed char DirSY[4] = {1, 1, -1, -1};
 
 __sfr __at 0x7F PSGPort;
 
@@ -104,6 +104,7 @@ static unsigned char CycX[MAX_CYC], CycY[MAX_CYC];  // current cell
 static unsigned char CycNX[MAX_CYC], CycNY[MAX_CYC];// cell being entered
 static unsigned char CycDir[MAX_CYC];
 static unsigned char CycWant[MAX_CYC];              // buffered steering
+static unsigned char CycJump[MAX_CYC];              // pending side-jump: 1 left, 2 right
 static unsigned char CycStep[MAX_CYC];
 static unsigned char CycSteps[MAX_CYC];             // frames per cell
 static unsigned char CycCount[MAX_CYC];             // cells travelled
@@ -376,6 +377,7 @@ static void start_round(void) {
         CycAlive[i] = 1;
         CycBoom[i] = 0;
         CycCount[i] = 0;
+        CycJump[i] = 0;
         TailHead[i] = TailLen[i] = 0;
         Grid[(CycY[i] << 4) + CycX[i]] = TRAIL_STATE(i);
         tail_push(i, (CycY[i] << 4) + CycX[i]);
@@ -408,7 +410,8 @@ static void start_match(void) {
     start_round();
 }
 
-// Steering for a human: pad directions are absolute, buttons turn left/right.
+// Steering for a human: pad directions are absolute, buttons turn left/right
+// (or side-jump left/right on a cycle that can).
 // Cycle 0 reads controller 1, cycle 1 reads controller 2.
 static void read_input(unsigned char i) {
     unsigned char d = CycDir[i];
@@ -422,8 +425,13 @@ static void read_input(unsigned char i) {
     else if (k & PORT_A_KEY_DOWN)  want = 1;
     else if (k & PORT_A_KEY_LEFT)  want = 2;
     else if (k & PORT_A_KEY_UP)    want = 3;
-    else if (k & PORT_A_KEY_1)     want = (d + 3) & 3;
-    else if (k & PORT_A_KEY_2)     want = (d + 1) & 3;
+    else if (k & (PORT_A_KEY_1 | PORT_A_KEY_2)) {
+        if (CycleTypes[CycType[i]].jump) {          // shifter: buttons side-jump
+            CycJump[i] = (k & PORT_A_KEY_1) ? 1 : 2;
+            return;
+        }
+        want = (k & PORT_A_KEY_1) ? ((d + 3) & 3) : ((d + 1) & 3);
+    }
     else if (h & PORT_A_KEY_RIGHT) want = 0;
     else if (h & PORT_A_KEY_DOWN)  want = 1;
     else if (h & PORT_A_KEY_LEFT)  want = 2;
@@ -476,22 +484,54 @@ static void arrive(unsigned char i) {
     }
 }
 
+// CPU side-jump: used to slip past something dead ahead, and now and then
+// just to be unpredictable. Returns 0 (no jump), 1 (left) or 2 (right).
+static unsigned char ai_jump(unsigned char i) {
+    unsigned char d = CycDir[i];
+    unsigned char fx = CycX[i] + DirCX[d], fy = CycY[i] + DirCY[d];
+    unsigned char dl = (d + 3) & 3, dr = (d + 1) & 3;
+    unsigned char l = cell_free(fx + DirCX[dl], fy + DirCY[dl]);
+    unsigned char r = cell_free(fx + DirCX[dr], fy + DirCY[dr]);
+    if (!l && !r) return 0;
+    if (cell_free(fx, fy)) {
+        if (rnd() & 15) return 0;
+    } else if ((rnd() & 3) == 0) {
+        return 0;                                   // sometimes turn instead
+    }
+    if (l && r) return 1 + (rnd() & 1);
+    return l ? 1 : 2;
+}
+
 static void update_cycles(void) {
-    unsigned char i, j;
+    unsigned char i, j, jump, side;
     unsigned char deciding[MAX_CYC], hit[MAX_CYC];
 
     for (i = 0; i < NumCyc; i++) {
         deciding[i] = hit[i] = 0;
         if (!CycAlive[i] || CycStep[i] != 0) continue;
         deciding[i] = 1;
+        jump = 0;
         if (CycHuman[i]) {
             if (CycWant[i] != CycDir[i]) sfx_blip(0x60 + (i << 4));
             CycDir[i] = CycWant[i];
+            jump = CycJump[i];
         } else {
-            CycDir[i] = CycWant[i] = ai_pick(i);
+            if (CycleTypes[CycType[i]].jump) jump = ai_jump(i);
+            if (!jump) CycDir[i] = CycWant[i] = ai_pick(i);
         }
+        CycJump[i] = 0;
         CycNX[i] = CycX[i] + DirCX[CycDir[i]];
         CycNY[i] = CycY[i] + DirCY[CycDir[i]];
+        if (jump) {
+            // One cell forward and one sideways in a single move, keeping
+            // the heading. A blocked jump is ignored: the cycle goes straight.
+            side = (CycDir[i] + (jump == 1 ? 3 : 1)) & 3;
+            if (cell_free(CycNX[i] + DirCX[side], CycNY[i] + DirCY[side])) {
+                CycNX[i] += DirCX[side];
+                CycNY[i] += DirCY[side];
+                sfx_blip(0x38);
+            }
+        }
     }
     // Head-on into the same cell on the same frame: both lose.
     for (i = 0; i < NumCyc; i++)
@@ -531,11 +571,15 @@ static void draw_cycle(unsigned char i) {
     unsigned char d = CycDir[i];
     unsigned char x = (unsigned char)((CycX[i] - CycY[i] + ARENA_U0) << 3);
     unsigned char y = (unsigned char)(((CycX[i] + CycY[i] + ARENA_V0) << 2) + 4);
-    unsigned char ox = (unsigned char)(CycStep[i] << 3) / CycSteps[i];
-    unsigned char oy = (unsigned char)(CycStep[i] << 2) / CycSteps[i];
+    // Slide from the current cell towards the one being entered. In screen
+    // cell units a straight move is (+-1, +-1) and a side-jump (+-2, 0) or (0, +-2).
+    signed char du = (signed char)(CycNX[i] - CycNY[i]) - (signed char)(CycX[i] - CycY[i]);
+    signed char dv = (signed char)(CycNX[i] + CycNY[i]) - (signed char)(CycX[i] + CycY[i]);
+    signed char ox = (signed char)((unsigned char)(CycStep[i] << 3) / CycSteps[i]);
+    signed char oy = (signed char)((unsigned char)(CycStep[i] << 2) / CycSteps[i]);
     unsigned char frame;
-    if (DirSX[d] > 0) x += ox; else x -= ox;
-    if (DirSY[d] > 0) y += oy; else y -= oy;
+    x += (unsigned char)(du * ox);
+    y += (unsigned char)(dv * oy);
 
     if (!CycAlive[i]) {
         if (!CycBoom[i]) return;                     // explosion finished

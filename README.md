@@ -29,19 +29,20 @@ emulator capture.*
 | SPRINTER | fast | solid |
 | PHANTOM | a little faster than normal | fades: only the last 20 cells stay |
 | PULSER | a little faster than normal | dashed: every third cell is left open |
+| SHIFTER | normal | solid, but it can side-jump: one cell forward and one sideways in a single move, keeping its heading |
 
 ### Campaign levels
 
 | # | Arena | CPU cycles |
 |---|-------|------------|
 | 1 | Open | Striker |
-| 2 | Pillars | Sprinter |
-| 3 | Pits | Striker, Striker |
+| 2 | Pillars | Pulser |
+| 3 | Pits | Striker, Shifter |
 | 4 | Cross | Phantom, Striker |
-| 5 | Gates | Pulser, Pulser |
-| 6 | Bridges | Sprinter, Phantom |
-| 7 | Fortress | Striker, Pulser, Phantom |
-| 8 | Open | Sprinter, Sprinter, Sprinter |
+| 5 | Gates | Sprinter, Pulser |
+| 6 | Bridges | Shifter, Phantom |
+| 7 | Fortress | Striker, Pulser, Shifter |
+| 8 | Open | Sprinter, Phantom, Shifter |
 
 Levels are a table at the top of `game/main.c` (`Levels[]`), so they are easy
 to reorder or extend.
@@ -52,8 +53,8 @@ to reorder or extend.
 |-------|-------------|-------------|
 | D-pad up / down | move between rows | steer (see below) |
 | D-pad left / right | change the value | steer (see below) |
-| Button 1 | start | turn left, relative to the cycle |
-| Button 2 | start | turn right, relative to the cycle |
+| Button 1 | start | turn left, relative to the cycle (Shifter: side-jump left) |
+| Button 2 | start | turn right, relative to the cycle (Shifter: side-jump right) |
 
 The grid is drawn at 45 degrees, so the D-pad steers along the diagonals:
 **Up** = up-right, **Right** = down-right, **Down** = down-left, **Left** =
