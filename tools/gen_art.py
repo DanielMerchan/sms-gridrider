@@ -10,86 +10,157 @@ import random
 
 from sms import (CELL_FLOOR, CELL_PLAYER, CELL_RIVAL, CELL_VOID, CYCLE_TYPES,
                  DIAMOND_HW, FONT_CHARS, FONT_TILES, GAME_TITLE, SHEET_COLS,
-                 SHEET_ROWS, SPRITE_ANCHOR, SPRITE_FRAME, blank, blit,
-                 write_indexed_png)
+                 PALETTE_SPR_RGB, SHEET_ROWS, SPRITE_ANCHOR, SPRITE_FRAME, blank,
+                 blit, write_indexed_png)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "resources", "gen")
 
 # ---------------------------------------------------------------- cycles ---
-# Materials: (top, left face, right face) palette indices.
+# Materials: (top, right face, left face) sprite-palette indices. Light comes
+# from above and from the right of the screen.
 RAMPS = {
-    "player": (8, 7, 6),
-    "rival": (11, 10, 9),
-    "wheel": (13, 13, 13),
-    "hub": (5, 14, 14),
-    "glass": (5, 4, 3),
-    "glow_a": (5, 5, 4),
-    "glow_b": (4, 4, 3),
+    "player": (4, 3, 2),
+    "player_hi": (5, 4, 3),
+    "rival": (8, 7, 6),
+    "rival_hi": (9, 8, 7),
+    "tyre": (10, 10, 1),
+    "hub": (12, 12, 11),
+    "glass": (12, 13, 3),
+    "glow": (12, 13, 13),
+    "tail": (14, 15, 15),
 }
 OUTLINE = 1
 
 
 def cycle_model(body, frame, kind=0):
-    """Voxel model. x: -4..4 along the bike (front = +x), y: -1..1, z: 0..4.
+    """Voxel model. x: -5..5 along the bike (front = +x), y: -2..2 across,
+    z: 0.. up. Kept deliberately bold: at 16x16 pixels fine detail turns to
+    noise.
 
-    kind: 0 striker (canopy), 1 sprinter (low, tail fin, twin lights),
-          2 phantom (glass shell, long canopy), 3 pulser (lit spine, dome).
+    kind: 0 striker (canopy), 1 sprinter (low, tail fin), 2 phantom (long
+          glass canopy), 3 pulser (lit ridge and dome).
     """
     vox = {}
-    glow = "glow_a" if frame == 0 else "glow_b"
-    for cx in (-3, 3):  # two enclosed wheels
+    hi = body + "_hi"
+    for x in range(-5, 6):                   # hull: rounded in section, tapered ends
+        zmax = 3 if abs(x) <= 3 else 2
+        for y in range(-2, 3):
+            if abs(y) == 2 and abs(x) > 4:
+                continue
+            for z in range(1, zmax + 1):
+                if abs(y) == 2 and z == zmax:
+                    continue                 # bevel the shoulders
+                vox[(x, y, z)] = body
+    for x in range(-4, 5):                   # bright ridge along the top
+        vox[(x, 0, (3 if abs(x) <= 3 else 2) + 1)] = hi
+    for cx in (-3, 3):                       # wheels show under the hull
         for dx in (-1, 0, 1):
-            for z in (0, 1, 2):
-                if dx != 0 and z == 2:
-                    continue  # round off the top corners
-                for y in (-1, 0, 1):
-                    vox[(cx + dx, y, z)] = "wheel"
-        # spokes: a centre dot on one frame, two outer dots on the other
-        for dx in ((0,) if frame == 0 else (-1, 1)):
-            vox[(cx + dx, -1, 1)] = "glow_a" if kind == 3 else "hub"
-            vox[(cx + dx, 1, 1)] = "glow_a" if kind == 3 else "hub"
-    shoulder = {0: glow, 1: "glow_a", 2: "glass", 3: body}[kind]
-    for x in range(-2, 3):  # body shell between the wheels, glowing shoulders
-        for y in (-1, 0, 1):
-            vox[(x, y, 1)] = "glass" if kind == 2 and y != 0 else body
-            vox[(x, y, 2)] = shoulder if y != 0 else body
-    for x in range(-3, 4):  # narrow spine over the top
-        vox[(x, 0, 3)] = body
-        if kind == 3 and (x + frame) % 2 == 0:
-            vox[(x, 0, 3)] = "glow_a"
+            for y in range(-2, 3):
+                vox[(cx + dx, y, 0)] = "tyre"
+            for y in (-2, 2):
+                vox[(cx + dx, y, 1)] = "tyre"
+        hub = 0 if frame == 0 else (1 if cx > 0 else -1)
+        for y in (-2, 2):
+            vox[(cx + hub, y, 1)] = "glow" if kind == 3 else "hub"
+    for x in (-1, 0, 1):                     # light strip between the wheels
+        for y in (-2, 2):
+            vox[(x, y, 1)] = "glow" if frame == 0 or kind != 3 else hi
     if kind == 0:
-        for x in (0, 1):  # canopy, slightly forward
-            vox[(x, 0, 4)] = "glass"
+        for x in (0, 1, 2):
+            for y in (-1, 0, 1):
+                vox[(x, y, 4)] = "glass"
+        vox[(1, 0, 5)] = "glass"
     elif kind == 1:
-        for pos in ((-4, 0, 3), (-4, 0, 4), (-3, 0, 4)):  # tail fin
-            vox[pos] = body
-        vox[(4, 0, 1)] = "glow_a"
+        for pos in ((-5, 0, 3), (-5, 0, 4), (-5, 0, 5), (-4, 0, 5), (-4, 0, 4)):
+            vox[pos] = hi
+        vox[(2, 0, 4)] = "glass"
     elif kind == 2:
-        for x in (-1, 0, 1, 2):
-            vox[(x, 0, 4)] = "glass"
+        for x in range(-2, 4):
+            for y in (-1, 0, 1):
+                vox[(x, y, 4)] = "glass"
     else:
-        vox[(0, 0, 4)] = glow
-    vox[(4, 0, 2)] = "glow_a"  # headlight
+        for x in range(-4, 5):
+            if (x + frame) % 2 == 0:
+                vox[(x, 0, (3 if abs(x) <= 3 else 2) + 1)] = "glow"
+        for y in (-1, 0, 1):
+            vox[(0, y, 4)] = "glow"
+        vox[(0, 0, 5)] = "glow"
+    for y in (-1, 0, 1):
+        vox[(5, y, 2)] = "glow"              # headlight bar
+    vox[(-5, 0, 2)] = "tail"
     return vox
 
 
+SUPERSAMPLE = 4
+
+
 def render_cycle(body, heading, frame, kind=0):
-    """Project the model in 2:1 dimetric. heading: 0=SE 1=SW 2=NW 3=NE."""
-    img = blank(SPRITE_FRAME, SPRITE_FRAME)
+    """Rasterise the voxel model in 2:1 dimetric with a depth buffer at
+    SUPERSAMPLE x resolution, then reduce each pixel to its dominant colour.
+    heading: 0=SE 1=SW 2=NW 3=NE.
+
+    A point (x, y, z) projects to s = x - y, t = (x + y) / 2 - z.
+    """
+    ss = SUPERSAMPLE
+    n = SPRITE_FRAME * ss
     ax, ay = SPRITE_ANCHOR
     world = {}
     for (mx, my, z), mat in cycle_model(body, frame, kind).items():
         wx, wy = [(mx, my), (-my, mx), (-mx, -my), (my, -mx)][heading]
         world[(wx, wy, z)] = mat
-    for (wx, wy, z) in sorted(world, key=lambda v: (v[0] + v[1] + v[2], v[2])):
-        top, left, right = RAMPS[world[(wx, wy, z)]]
-        sx = ax - 1 + wx - wy
-        sy = ay - 1 + (wx + wy) // 2 - z
-        for px, py, col in ((sx, sy, top), (sx + 1, sy, top),
-                            (sx, sy + 1, left), (sx + 1, sy + 1, right)):
-            if 0 <= px < SPRITE_FRAME and 0 <= py < SPRITE_FRAME:
-                img[py][px] = col
+    depth = [[None] * n for _ in range(n)]
+    colour = [[0] * n for _ in range(n)]
+
+    def plot(face, X, Y, Z, col):
+        # Cube spans [X-.5, X+.5] x [Y-.5, Y+.5] x [Z, Z+1].
+        x0, y0 = X - 0.5, Y - 0.5
+        corners = [(x0 + dx, y0 + dy, Z + dz) for dx in (0, 1) for dy in (0, 1) for dz in (0, 1)]
+        ss_ = [c[0] - c[1] for c in corners]
+        ts_ = [(c[0] + c[1]) / 2 - c[2] for c in corners]
+        for j in range(max(0, int((ay + min(ts_)) * ss)), min(n, int((ay + max(ts_)) * ss) + 1)):
+            tt = (j + 0.5) / ss - ay
+            for i in range(max(0, int((ax + min(ss_)) * ss)), min(n, int((ax + max(ss_)) * ss) + 1)):
+                s = (i + 0.5) / ss - ax
+                if face == "top":
+                    z = Z + 1
+                    x, y = (2 * (tt + z) + s) / 2, (2 * (tt + z) - s) / 2
+                elif face == "right":            # plane x = x0 + 1
+                    x = x0 + 1
+                    y = x - s
+                    z = (x + y) / 2 - tt
+                else:                            # plane y = y0 + 1
+                    y = y0 + 1
+                    x = s + y
+                    z = (x + y) / 2 - tt
+                if not (x0 <= x <= x0 + 1 and y0 <= y <= y0 + 1 and Z <= z <= Z + 1):
+                    continue
+                d = x + y + z
+                if depth[j][i] is None or d > depth[j][i]:
+                    depth[j][i] = d
+                    colour[j][i] = col
+
+    for (X, Y, Z), mat in world.items():
+        top, right, left = RAMPS[mat]
+        if (X, Y, Z + 1) not in world:
+            plot("top", X, Y, Z, top)
+        if (X + 1, Y, Z) not in world:
+            plot("right", X, Y, Z, right)
+        if (X, Y + 1, Z) not in world:
+            plot("left", X, Y, Z, left)
+
+    img = blank(SPRITE_FRAME, SPRITE_FRAME)
+    for py in range(SPRITE_FRAME):
+        for px in range(SPRITE_FRAME):
+            counts = {}
+            for j in range(ss):
+                for i in range(ss):
+                    c = colour[py * ss + j][px * ss + i]
+                    if c:
+                        counts[c] = counts.get(c, 0) + 1
+            if sum(counts.values()) * 2 >= ss * ss:
+                # Small bright details (lights, glass) win ties so they survive.
+                img[py][px] = max(counts, key=lambda c: (counts[c] + (2 if c in (12, 13, 15) else 0), c))
     return outline(img)
 
 
@@ -120,7 +191,7 @@ def render_crash(step):
             if hole or rng.random() < step * 0.18:
                 continue
             t = d / (radius + 0.01)
-            img[y][x] = 5 if t < 0.35 else (11 if t < 0.6 else (10 if t < 0.85 else 15))
+            img[y][x] = 12 if t < 0.35 else (14 if t < 0.6 else (7 if t < 0.85 else 15))
     return img
 
 
@@ -160,6 +231,8 @@ def cell_image(state):
     if state in (CELL_PLAYER, CELL_RIVAL):
         for x in range(6, 10):
             img[3][x] = 5  # hot core
+    elif state == CELL_FLOOR:
+        img[0][7] = img[0][8] = 3  # glowing node where grid lines cross
     return img
 
 
@@ -312,7 +385,9 @@ def main():
     for name, img in (("sprites", sprite_sheet()), 
                       ("font", font_sheet()), ("hud", hud_sheet()),
                       ("title", title_screen())):
-        write_indexed_png(os.path.join(OUT, name + ".png"), img)
+        spr = name == "sprites"
+        write_indexed_png(os.path.join(OUT, name + ".png"), img,
+                          PALETTE_SPR_RGB if spr else None, transparent0=spr)
         print(f"generated resources/gen/{name}.png  {len(img[0])}x{len(img)}")
 
 

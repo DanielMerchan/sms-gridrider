@@ -23,9 +23,11 @@ import os
 import sys
 
 import arenas
-from sms import (CYCLE_SETS, CYCLE_TYPE_NAMES, CYCLE_TYPES, FONT_CHARS, FONT_TILES,
-                 FRAME_CRASH, FRAME_PLAYER, FRAME_RIVAL, HEADINGS, HUD_TILES,
-                 PALETTE, PALETTE_BG, PALETTE_BG_RGB, PALETTE_RGB, SHEET_COLS,
+from sms import (BG_GRID, BG_NEON, CYCLE_SETS, CYCLE_TYPE_NAMES, CYCLE_TYPES,
+                 FONT_CHARS, FONT_TILES, FRAME_CRASH, FRAME_PLAYER, FRAME_RIVAL,
+                 GLOW_CYCLE, GRID_CYCLE, HEADINGS, HUD_TILES, NEON_CYCLE,
+                 PALETTE_BG, PALETTE_BG_RGB, PALETTE_SPR, PALETTE_SPR_RGB,
+                 SPR_GLOW, SHEET_COLS,
                  SHEET_ROWS, SPRITE_ANCHOR, SPRITE_FRAME, SPRITE_FRAMES, blank,
                  blit, crop, read_png_indexed, sms_colour_byte, write_rgb_png)
 
@@ -41,10 +43,10 @@ SET_B_BASE, SET_B_MAX = SPRITE_SLOTS, 256 - SPRITE_SLOTS
 FLIP_X, FLIP_Y = 0x0200, 0x0400
 
 
-def load(name, w=None, h=None):
+def load(name, w=None, h=None, palette_rgb=None):
     manual = os.path.join(MANUAL, name + ".png")
     path = manual if os.path.exists(manual) else os.path.join(GEN, name + ".png")
-    img, exact = read_png_indexed(path)
+    img, exact = read_png_indexed(path, palette_rgb)
     rel = os.path.relpath(path, ROOT)
     if not exact:
         print(f"warning: {rel} has colours outside the palette; snapped to nearest")
@@ -120,7 +122,8 @@ def main():
             os.remove(os.path.join(ASSETS, old))
 
     # ---- sprites: each 16x16 frame -> 4 tiles in 8x16 order (TL, BL, TR, BR)
-    sheet = load("sprites", SHEET_COLS * SPRITE_FRAME, SHEET_ROWS * SPRITE_FRAME)
+    sheet = load("sprites", SHEET_COLS * SPRITE_FRAME, SHEET_ROWS * SPRITE_FRAME,
+                 PALETTE_SPR_RGB)
     sprite_tiles = []
     frames = [(c, r) for r in range(CYCLE_SETS) for c in range(8)]
     frames += [(c, CYCLE_SETS) for c in range(4)]
@@ -155,7 +158,7 @@ def main():
         "gfx_common_tiles.bin": b"".join(encode_tile(t) for t in common),
         "gfx_title_map.bin": bytes(title_map),
         "gfx_bg_pal.bin": bytes(sms_colour_byte(c) for c in PALETTE_BG),
-        "gfx_spr_pal.bin": bytes(sms_colour_byte(c) for c in PALETTE),
+        "gfx_spr_pal.bin": bytes(sms_colour_byte(c) for c in PALETTE_SPR),
     }
     sizes = {}
     for label, ts in (("title", title_set), ("game", game_set)):
@@ -196,6 +199,15 @@ def write_header(sizes, data, class_tiles):
     L.append(f"#define GFX_SET_B_TILE          {SET_B_BASE}      // load gfx_<screen>_tiles_b here")
     L.append(f"#define GFX_TITLE_HAS_B         {int(sizes['title'][1])}")
     L.append(f"#define GFX_GAME_HAS_B          {int(sizes['game'][1])}")
+    L.append("")
+    L.append("// ---- Palette animation: write GfxXxxCycle[step] to the palette entry")
+    for name, idx, cyc, which in (("NEON", BG_NEON, NEON_CYCLE, "background"),
+                                  ("GRID", BG_GRID, GRID_CYCLE, "background"),
+                                  ("GLOW", SPR_GLOW, GLOW_CYCLE, "sprite")):
+        L.append(f"#define GFX_{name}_INDEX         {idx}      // {which} palette")
+        L.append(f"#define GFX_{name}_STEPS         {len(cyc)}")
+        vals = ", ".join(f"0x{sms_colour_byte(c):02X}" for c in cyc)
+        L.append(f"static const unsigned char Gfx{name.capitalize()}Cycle[{len(cyc)}] = {{ {vals} }};")
     L.append("")
     L.append("// ---- Common background tiles (absolute VRAM indices)")
     L.append(f"#define TILE_FONT               {BG_BASE}")
@@ -320,7 +332,7 @@ def preview(sheet, common, title_img, data, game_set):
     split = pad + len(sheet)
     rgb = []
     for yy, row in enumerate(canvas):
-        pal = PALETTE_RGB if yy < split else PALETTE_BG_RGB
+        pal = PALETTE_SPR_RGB if yy < split else PALETTE_BG_RGB
         line = [pal[c] for c in row for _ in range(scale)]
         rgb += [line] * scale
     write_rgb_png(os.path.join(GEN, "contact_sheet.png"), rgb)
