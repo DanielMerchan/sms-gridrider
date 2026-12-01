@@ -1,0 +1,11 @@
+.vscode
+.DS_Store
+Thumbs.db
+/resources/SMSTileStudio.exe
+
+# Reference material, not part of this game
+/original-games/
+
+# Build output
+__pycache__/
+/banks/*.sms
