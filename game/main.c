@@ -83,6 +83,7 @@ __sfr __at 0x7F PSGPort;
 static unsigned char OptVersus;
 static unsigned char OptArena;                      // versus only
 static unsigned char OptType[2];                    // player 1, player 2
+static unsigned char OptTurnSteer;                  // 0: pad = diagonals, 1: left/right turn
 static unsigned char MenuRow;
 
 // ---- match
@@ -526,6 +527,14 @@ static void read_input(unsigned char i) {
     unsigned char h = (unsigned char)(i ? (Held >> 6) : Held) & 0x3F;
     // A fresh press wins; otherwise a held direction keeps being requested,
     // so pressing slightly early or holding through a corner still turns.
+    if (OptTurnSteer) {
+        // Turn mode: left/right turn relative to the cycle, like a steering
+        // wheel. Held keys are ignored here or the cycle would spin.
+        h = 0;
+        if (k & PORT_A_KEY_LEFT)       { want = (d + 3) & 3; k = 0; }
+        else if (k & PORT_A_KEY_RIGHT) { want = (d + 1) & 3; k = 0; }
+        k &= PORT_A_KEY_1 | PORT_A_KEY_2;
+    }
     if (k & PORT_A_KEY_RIGHT)      want = 0;
     else if (k & PORT_A_KEY_DOWN)  want = 1;
     else if (k & PORT_A_KEY_LEFT)  want = 2;
@@ -776,8 +785,8 @@ static void show_title(void) {
     State = ST_TITLE;
 }
 
-#define MENU_ROWS   4
-#define MENU_Y(r)   (7 + (r) * 3)
+#define MENU_ROWS   5
+#define MENU_Y(r)   (5 + (r) * 3)
 
 static void draw_menu_row(unsigned char r) {
     unsigned char y = MENU_Y(r);
@@ -798,10 +807,15 @@ static void draw_menu_row(unsigned char r) {
         value = OptVersus ? CycleTypes[OptType[1]].name : "-";
         hint = OptVersus ? CycleTypes[OptType[1]].hint : "CPU CYCLES SET BY LEVEL";
         break;
-    default:
+    case 3:
         label = "ARENA";
         value = OptVersus ? ArenaNames[OptArena] : "-";
         hint = OptVersus ? "" : "ARENA SET BY LEVEL";
+        break;
+    default:
+        label = "STEER";
+        value = OptTurnSteer ? "TURN" : "DIAGONAL";
+        hint = OptTurnSteer ? "LEFT/RIGHT TURN THE CYCLE" : "PAD POINTS WHERE TO GO";
         break;
     }
     clear_row(y);
@@ -823,7 +837,7 @@ static void show_menu(void) {
     music_play(SONG_TITLE);
     print_at(11, 3, "GRIDRIDER");
     for (r = 0; r < MENU_ROWS; r++) draw_menu_row(r);
-    print_at(1, 19, "PAD: CHOOSE    BUTTON 1: START");
+    print_at(1, 20, "PAD: CHOOSE    BUTTON 1: START");
     SMS_displayOn();
     State = ST_MENU;
 }
@@ -853,8 +867,11 @@ static void update_menu(void) {
         case 2:
             if (OptVersus) OptType[1] = (OptType[1] + GFX_CYCLE_TYPES + step) % GFX_CYCLE_TYPES;
             break;
-        default:
+        case 3:
             if (OptVersus) OptArena = (OptArena + ARENA_COUNT + step) % ARENA_COUNT;
+            break;
+        default:
+            OptTurnSteer ^= 1;
             break;
         }
         draw_menu_row(MenuRow);

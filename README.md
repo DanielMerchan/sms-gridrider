@@ -56,7 +56,12 @@ to reorder or extend.
 | Button 1 | start | turn left, relative to the cycle (Shifter: side-jump left) |
 | Button 2 | start | turn right, relative to the cycle (Shifter: side-jump right) |
 
-The grid is drawn at 45 degrees, so the D-pad steers along the diagonals:
+There are two steering modes, chosen with **STEER** in the menu.
+
+**TURN**: left and right turn the cycle 90 degrees relative to where it is
+heading, like a steering wheel. Up and down do nothing.
+
+**DIAGONAL** (default): the D-pad points where to go. The grid is drawn at 45 degrees, so the D-pad steers along the diagonals:
 **Up** = up-right, **Right** = down-right, **Down** = down-left, **Left** =
 up-left. You cannot reverse into your own trail. A turn pressed in the first
 half of a cell applies at once; later than that it applies at the next cell.
