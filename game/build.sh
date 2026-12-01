@@ -5,6 +5,7 @@
 # Test builds:
 #   AUTOTEST=6 build.sh      self-playing campaign from level index 6 (0-based);
 #                            the CPU also drives player 1 and lives never run out
+#   AUTOTEST=v3 build.sh     self-playing 2P versus on arena index 3
 #   AUTOTEST=menu build.sh   boot straight into the menu
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -31,6 +32,8 @@ done
 DEFS=()
 if [ "$AUTOTEST" = "menu" ]; then
     DEFS=(-DAUTOMENU)
+elif [ "${AUTOTEST#v}" != "$AUTOTEST" ]; then
+    DEFS=(-DAUTOTEST -DAUTOTEST_VERSUS -DAUTOTEST_LEVEL="${AUTOTEST#v}")
 elif [ -n "$AUTOTEST" ]; then
     DEFS=(-DAUTOTEST -DAUTOTEST_LEVEL="$AUTOTEST")
 fi

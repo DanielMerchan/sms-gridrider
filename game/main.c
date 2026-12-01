@@ -6,8 +6,14 @@
 //              cycles (1 to 3 of them, of different types). 3 lives.
 //   2P VERSUS  both players pick a cycle and an arena; first to 5 rounds.
 //
+//
+// Campaign arenas are 32x32 cells, larger than the screen: the camera follows
+// player 1 and the tilemap is refilled a column / row at a time as it moves,
+// from a picture of the whole arena kept in RAM (World[], see "scrolling"). Versus arenas are 16x16 and fit the screen.
+//
 // Build with game/build.sh. All art and the arena tables come from tools/
 // (see gfx_ids.h, generated).
+#include <string.h>
 #include "../lib/SMSlib.h"
 #include "build/banks.h"
 #include "../gfx_ids.h"
@@ -61,14 +67,14 @@ typedef struct {
 } Level;
 
 static const Level Levels[] = {
-    { ARENA_OPEN,     1, { TYPE_STRIKER,  0, 0 } },
-    { ARENA_PILLARS,  1, { TYPE_PULSER,   0, 0 } },
-    { ARENA_PITS,     2, { TYPE_STRIKER,  TYPE_SHIFTER, 0 } },
-    { ARENA_CROSS,    2, { TYPE_PHANTOM,  TYPE_STRIKER, 0 } },
-    { ARENA_GATES,    2, { TYPE_SPRINTER, TYPE_PULSER, 0 } },
-    { ARENA_BRIDGES,  2, { TYPE_SHIFTER,  TYPE_PHANTOM, 0 } },
-    { ARENA_FORTRESS, 3, { TYPE_STRIKER,  TYPE_PULSER, TYPE_SHIFTER } },
-    { ARENA_OPEN,     3, { TYPE_SPRINTER, TYPE_PHANTOM, TYPE_SHIFTER } },
+    { ARENA_BIG_OPEN,     1, { TYPE_STRIKER,  0, 0 } },
+    { ARENA_BIG_PILLARS,  1, { TYPE_PULSER,   0, 0 } },
+    { ARENA_BIG_PITS,     2, { TYPE_STRIKER,  TYPE_SHIFTER, 0 } },
+    { ARENA_BIG_CROSS,    2, { TYPE_PHANTOM,  TYPE_STRIKER, 0 } },
+    { ARENA_BIG_GATES,    2, { TYPE_SPRINTER, TYPE_PULSER, 0 } },
+    { ARENA_BIG_BRIDGES,  2, { TYPE_SHIFTER,  TYPE_PHANTOM, 0 } },
+    { ARENA_BIG_FORTRESS, 3, { TYPE_STRIKER,  TYPE_PULSER, TYPE_SHIFTER } },
+    { ARENA_BIG_OPEN,     3, { TYPE_SPRINTER, TYPE_PHANTOM, TYPE_SHIFTER } },
 };
 #define LEVEL_COUNT (sizeof(Levels) / sizeof(Levels[0]))
 
@@ -92,9 +98,28 @@ static unsigned char Level_;                        // campaign level, 0-based
 static unsigned char Lives;
 static unsigned char Score[2];                      // versus
 
-// ---- arena
-static unsigned char Grid[ARENA_N * ARENA_N];       // index = (cy << 4) + cx
-static const unsigned char *ClassMap;
+// ---- arena. A cell is addressed as (cy << 5) + cx (rows of ARENA_STRIDE).
+static unsigned char Grid[ARENA_STRIDE * ARENA_MAX_N];
+static const ArenaDef *Ar;
+static const unsigned char *ClassMap;               // Ar->map, banked
+static unsigned char ArN, ArU0, ArVh;               // cells per side, u0, v0 / 2
+static unsigned char WorldW, WorldH;                // world size in tiles
+static unsigned char Scrolling;
+static unsigned int RowOff[ARENA_MAX_H];            // ty * WorldW
+static unsigned int World[ARENA_MAX_TILES];         // ClassTiles index of every world tile
+static const unsigned int *ClassTiles;              // ArenaClassTiles[] for this arena's size
+static unsigned char TilesLoaded;                   // arena tile set in VRAM, 0xFF = none
+
+// ---- scrolling. The tilemap (32x28, wraps) holds world tile columns
+// WinL..WinL+31 and rows WinT..WinT+27; world tile (tx, ty) lives in tilemap
+// slot (tx & 31, ty % 28).
+static int CamX, CamY;                              // world pixel at the screen's top left
+static int CamMaxX, CamMaxY;
+static unsigned char WinL, WinT;
+static unsigned int ColBuf[28], RowBuf[32];         // tilemap words waiting for VBlank
+static unsigned char PendCol, PendRow;              // their world column / row, 0xFF = none
+static signed char PaintDelta;
+static int ScrX, ScrY;                              // result of to_screen()
 
 // ---- cycles: slot 0 is player 1; the rest are player 2 or CPU cycles
 static unsigned char NumCyc;
@@ -110,7 +135,13 @@ static unsigned char CycJump[MAX_CYC];              // pending side-jump: 1 left
 static unsigned char CycStep[MAX_CYC];
 static unsigned char CycSteps[MAX_CYC];             // frames per cell
 static unsigned char CycCount[MAX_CYC];             // cells travelled
-static unsigned char Tail[MAX_CYC][TAIL_MAX];       // ring buffer of cells
+static int CycBX[MAX_CYC], CycBY[MAX_CYC];          // world pixel position of the current cell
+static signed char CycDU[MAX_CYC], CycDV[MAX_CYC];  // direction of the move, in half tiles
+static int CycPX[MAX_CYC], CycPY[MAX_CYC];          // world pixel position (see cycle_pos)
+static unsigned char Order[MAX_CYC];                // drawing order, front first
+static unsigned char StepOX[MAX_CYC][16];           // pixels travelled at each step of a cell
+static unsigned char StepOY[MAX_CYC][16];
+static unsigned int Tail[MAX_CYC][TAIL_MAX];        // ring buffer of cells
 static unsigned char TailHead[MAX_CYC], TailLen[MAX_CYC];
 
 static unsigned char State;
@@ -133,6 +164,21 @@ static unsigned char MusTick, DrumAtt;
 static int RiderX[2];
 static unsigned char RiderWait[2];
 static unsigned char AnimNeon, AnimGrid;            // palette animation steps
+
+#ifdef AUTOTEST
+// Test builds count frames that took longer than one VBlank period, and note
+// the scanline reached at a few checkpoints of the frame.
+static volatile unsigned char Ticks;
+static unsigned char LastTick;
+static unsigned int Overruns, PlayFrames;
+static unsigned char EndLine, EndLineMax;
+static unsigned char Chk[6];
+__sfr __at 0x7E VCount;
+static void tick(void) { Ticks++; }
+#define CHK(n) Chk[n] = VCount
+#else
+#define CHK(n)
+#endif
 
 // ----------------------------------------------------------------- misc ---
 static unsigned char rnd(void) {
@@ -273,36 +319,61 @@ static void animate_palette(void) {
     }
 }
 
+// Text is placed in screen tile coordinates: go to the tilemap slot that the
+// camera currently shows at (x, y). With the camera at rest (menus, versus)
+// that is simply (x, y).
+static void goto_xy(unsigned char x, unsigned char y) {
+    x = (x + (unsigned char)(CamX >> 3)) & 31;
+    y += (unsigned char)(CamY >> 3);
+    if (y >= 28) y -= 28;
+    SMS_setNextTileatXY(x, y);
+}
+
 static void print_at(unsigned char x, unsigned char y, const char *s) {
     // The tile is built in a volatile int on purpose: with a plain
     // "TILE_FONT + i" SDCC 4.5.0 emits "inc h" without clearing h first,
     // which sets stray flip bits on the glyphs.
     volatile unsigned int tile;
     unsigned char i;
-    SMS_setNextTileatXY(x, y);
     while (*s) {
         for (i = 0; FontChars[i] && FontChars[i] != *s; i++) {}
         if (!FontChars[i]) i = 0;
         tile = TILE_FONT;
         tile += i;
+        goto_xy(x++, y);
         SMS_setTile(tile);
         s++;
     }
+}
+
+static void print_centred(unsigned char y, const char *s) {
+    unsigned char len = 0;
+    while (s[len]) len++;
+    print_at((32 - len) >> 1, y, s);
 }
 
 static void print_digit(unsigned char x, unsigned char y, unsigned char n) {
     volatile unsigned int tile;
     tile = TILE_DIGIT_0;
     tile += n;
-    SMS_setTileatXY(x, y, tile);
+    goto_xy(x, y);
+    SMS_setTile(tile);
+}
+
+static void fill_screen_row(unsigned char y, unsigned int tile) {
+    unsigned char x;
+    for (x = 0; x < 32; x++) {
+        goto_xy(x, y);
+        SMS_setTile(tile);
+    }
 }
 
 static void clear_row(unsigned char y) {
-    SMS_VRAMmemsetW(XYtoADDR(0, y), TILE_BLANK, 64);
+    fill_screen_row(y, TILE_BLANK);
 }
 
 static void clear_screen(void) {
-    SMS_VRAMmemsetW(XYtoADDR(0, 0), TILE_BLANK, 32 * 24 * 2);
+    SMS_VRAMmemsetW(XYtoADDR(0, 0), TILE_BLANK, 32 * 28 * 2);
 }
 
 static void hide_sprites(void) {
@@ -311,65 +382,228 @@ static void hide_sprites(void) {
 }
 
 // ---------------------------------------------------------------- arena ---
-// State (0..2) of the live cell at screen cell coordinates (u, v).
-static unsigned char dyn_state(int u, int v) {
-    int s = (u - ARENA_U0) + (v - ARENA_V0);
-    int d = (v - ARENA_V0) - (u - ARENA_U0);
-    unsigned char st;
-    if (s < 0 || d < 0) return 0;
-    s >>= 1;
-    d >>= 1;
-    if (s >= ARENA_N || d >= ARENA_N) return 0;
-    st = Grid[(d << 4) + s];
-    return st < CELL_WALL ? st : 0;
+// World[] holds, for every tile of the arena, its index into ClassTiles
+// (see gfx_ids.h). Changing a cell's state moves that index by a fixed
+// amount in each tile that shows the cell.
+static void paint_tile(unsigned char tx, unsigned char ty, const unsigned char *mul) {
+    unsigned int at = RowOff[ty] + tx;
+    unsigned char m = mul[ClassMap[at]];
+    unsigned int e;
+    if (!m) return;                                 // the cell does not show in this tile
+    e = World[at];
+    switch (PaintDelta) {
+    case 1:  e += m; break;
+    case 2:  e += m; e += m; break;
+    case -1: e -= m; break;
+    default: e -= m; e -= m; break;
+    }
+    World[at] = e;
+    // Show it if the tilemap currently holds this tile.
+    if ((unsigned char)(tx - WinL) > 31 || (unsigned char)(ty - WinT) > 27) return;
+    if (ty >= 28) ty -= 28;
+    SMS_setTileatXY(tx & 31, ty, ClassTiles[e]);
 }
 
-static void draw_tile(unsigned char tx, unsigned char ty) {
-    const ArenaClass *info =
-        &ArenaClassInfo[ClassMap[((unsigned int)(ty - ARENA_ROW_TOP) << 5) + tx]];
-    unsigned int idx = info->offset;
-    int ua, ub;
-    if (tx & 1) { ua = tx + 1; ub = tx; }
-    else        { ua = tx;     ub = tx + 1; }
-    if (info->ma) idx += dyn_state(ua, ty << 1) * info->ma;
-    if (info->mb) idx += dyn_state(ub, (ty << 1) - 1) * info->mb;
-    if (info->mc) idx += dyn_state(ub, (ty << 1) + 1) * info->mc;
-    SMS_setTileatXY(tx, ty, ArenaClassTiles[idx]);
-}
-
-// Redraw the 2 or 4 screen tiles that show cell (cx, cy).
-static void draw_cell(unsigned char cx, unsigned char cy) {
-    unsigned char u = cx - cy + ARENA_U0;
-    unsigned char v = cx + cy + ARENA_V0;
-    unsigned char tx;
-    for (tx = u - 1; tx != (unsigned char)(u + 1); tx++) {
-        if (tx > 31) continue;
-        if (v & 1) {
-            draw_tile(tx, (v - 1) >> 1);
-            draw_tile(tx, (v + 1) >> 1);
-        } else {
-            draw_tile(tx, v >> 1);
-        }
+// Cell (cx, cy) changed state by delta (new state - old state): update the
+// 2 or 4 tiles that show it.
+static void paint_cell(unsigned char cx, unsigned char cy, signed char delta) {
+    unsigned char u = cx - cy + ArU0;
+    unsigned char v = cx + cy + (ArVh << 1);
+    PaintDelta = delta;
+    if (u & 1) {
+        v >>= 1;                                    // upper tile row: the cell is slot C
+        paint_tile(u - 1, v, ArenaClassMc);
+        paint_tile(u, v, ArenaClassMc);
+        v++;                                        // lower tile row: slot B
+        paint_tile(u - 1, v, ArenaClassMb);
+        paint_tile(u, v, ArenaClassMb);
+    } else {
+        v >>= 1;                                    // one tile row, slot A in both tiles
+        paint_tile(u - 1, v, ArenaClassMa);
+        paint_tile(u, v, ArenaClassMa);
     }
 }
 
-static void set_cell(unsigned char cell, unsigned char state) {
-    Grid[cell] = state;
-    draw_cell(cell & 15, cell >> 4);
+// ------------------------------------------------------ cycle positions ---
+// World pixel position of cycle i's ground centre, into CycPX / CycPY.
+// The cycle slides from its cell (CycBX / CycBY, see cell_base) towards the
+// one it is entering (direction CycDU / CycDV, see aim). In half-tile units a
+// straight move is (+-1, +-1) and a side-jump (+-2, 0) or (0, +-2).
+// No multiply or divide here: this runs for every cycle on every frame.
+static void cell_base(unsigned char i) {
+    CycBX[i] = ((int)CycX[i] - CycY[i] + ArU0) << 3;
+    CycBY[i] = (((int)CycX[i] + CycY[i] + (ArVh << 1)) << 2) + 4;
 }
 
+static void aim(unsigned char i) {
+    CycDU[i] = (signed char)(CycNX[i] - CycNY[i]) - (signed char)(CycX[i] - CycY[i]);
+    CycDV[i] = (signed char)(CycNX[i] + CycNY[i]) - (signed char)(CycX[i] + CycY[i]);
+}
+
+static void cycle_pos(unsigned char i) {
+    // Statics, not stack variables: SDCC's code for them is about twice as fast.
+    static unsigned char st, o;
+    static signed char d;
+    static int x;
+    st = CycStep[i];
+    x = CycBX[i];
+    if (st) {
+        o = StepOX[i][st];
+        d = CycDU[i];
+        if (d == 2 || d == -2) o <<= 1;
+        if (d > 0) x += o; else if (d < 0) x -= o;
+    }
+    CycPX[i] = x;
+    x = CycBY[i];
+    if (st) {
+        o = StepOY[i][st];
+        d = CycDV[i];
+        if (d == 2 || d == -2) o <<= 1;
+        if (d > 0) x += o; else if (d < 0) x -= o;
+    }
+    CycPY[i] = x;
+}
+
+static void update_positions(void) {
+    unsigned char i;
+    for (i = 0; i < NumCyc; i++) cycle_pos(i);
+}
+
+// ------------------------------------------------------------ scrolling ---
+// When the camera crosses a tile boundary, one world column and / or row is
+// turned into tilemap words (fill_*), then copied to the tilemap during
+// VBlank (put_*) together with the new scroll position. The left screen
+// column is blanked while scrolling, which hides the tilemap column that is
+// being replaced.
+static void fill_col(unsigned char tx) {            // rows WinT..WinT+27
+    const unsigned int *p = World + RowOff[WinT] + tx;
+    unsigned int *out = ColBuf;
+    unsigned char i;
+    for (i = 28; i; i--) {
+        *out++ = ClassTiles[*p];
+        p += WorldW;
+    }
+}
+
+static void put_col(unsigned char tx) {
+    unsigned char y = WinT >= 28 ? WinT - 28 : WinT;
+    unsigned char n = 28 - y;
+    tx &= 31;
+    SMS_loadTileMapColumn(tx, y, ColBuf, n);
+    if (y) SMS_loadTileMapColumn(tx, 0, ColBuf + n, y);
+}
+
+static void fill_row(unsigned char ty) {            // columns WinL..WinL+31
+    const unsigned int *p = World + RowOff[ty] + WinL;
+    unsigned int *out = RowBuf;
+    unsigned char i;
+    for (i = 32; i; i--) *out++ = ClassTiles[*p++];
+}
+
+static void put_row(unsigned char ty) {
+    unsigned char x = WinL & 31, n = 32 - x;
+    if (ty >= 28) ty -= 28;
+    SMS_VRAMmemcpy(XYtoADDR(x, ty), RowBuf, (unsigned int)n << 1);
+    if (x) SMS_VRAMmemcpy(XYtoADDR(0, ty), RowBuf + n, (unsigned int)x << 1);
+}
+
+static void flush_pending(void) {
+    if (PendCol != 0xFF) { put_col(PendCol); PendCol = 0xFF; }
+    if (PendRow != 0xFF) { put_row(PendRow); PendRow = 0xFF; }
+}
+
+static void apply_scroll(void) {
+    SMS_setBGScrollX((unsigned char)(0 - CamX));
+    SMS_setBGScrollY((unsigned char)CamY);          // CamMaxY is far below 224
+}
+
+// Camera at rest at the top left: menus and arenas that fit the screen.
+static void camera_reset(void) {
+    CamX = CamY = 0;
+    WinL = WinT = 0;
+    PendCol = PendRow = 0xFF;
+    Scrolling = 0;
+    apply_scroll();
+    SMS_VDPturnOffFeature(VDPFEATURE_LEFTCOLBLANK);
+}
+
+// Follow player 1. With snap the camera jumps there (round start); otherwise
+// it moves at most 4 pixels a frame, so the tilemap window never has to
+// shift by more than one column and one row.
+static void camera_update(unsigned char snap) {
+    int tx, ty;
+    unsigned char k, want;
+    if (!Scrolling) return;
+    tx = CycPX[0] - 132;                            // centre of the 248 visible pixels
+    ty = CycPY[0] - 96;
+    if (tx < 8) tx = 8;
+    if (tx > CamMaxX) tx = CamMaxX;
+    if (ty < 0) ty = 0;
+    if (ty > CamMaxY) ty = CamMaxY;
+    if (snap) {
+        CamX = tx;
+        CamY = ty;
+        k = (unsigned char)(CamX >> 3);
+        WinL = (CamX & 7) ? k + 1 : k;
+        k = (unsigned char)(CamY >> 3);
+        WinT = k ? k - 1 : 0;
+        if (WinT > WorldH - 28) WinT = WorldH - 28;
+        return;
+    }
+    if (tx > CamX + 4) tx = CamX + 4;
+    if (tx < CamX - 4) tx = CamX - 4;
+    if (ty > CamY + 4) ty = CamY + 4;
+    if (ty < CamY - 4) ty = CamY - 4;
+    CamX = tx;
+    CamY = ty;
+
+    // Columns: with the camera at 8k + r the screen needs k+1..k+32, or only
+    // k+1..k+31 when r is 0 (column k is then under the blanked strip).
+    k = (unsigned char)(CamX >> 3);
+    if (CamX & 7) want = k + 1;
+    else want = (WinL == k || WinL == k + 1) ? WinL : k;
+    if (want > WinL)      { WinL++; PendCol = WinL + 31; }
+    else if (want < WinL) { WinL--; PendCol = WinL; }
+    // Rows: the screen needs k..k+24; keep one spare row above.
+    k = (unsigned char)(CamY >> 3);
+    want = k ? k - 1 : 0;
+    if (want > WorldH - 28) want = WorldH - 28;
+    if (want > WinT)      { WinT++; PendRow = WinT + 27; }
+    else if (want < WinT) { WinT--; PendRow = WinT; }
+    if (PendCol != 0xFF) fill_col(PendCol);
+    if (PendRow != 0xFF) fill_row(PendRow);
+}
+
+// Fill the whole tilemap window from the world.
 static void draw_arena(void) {
-    unsigned char tx, ty;
-    for (ty = ARENA_ROW_TOP; ty < ARENA_ROW_TOP + ARENA_ROWS; ty++)
-        for (tx = 0; tx < 32; tx++)
-            draw_tile(tx, ty);
+    unsigned char ty, rows = Scrolling ? 28 : 24;
+    for (ty = WinT; ty != (unsigned char)(WinT + rows); ty++) {
+        fill_row(ty);
+        put_row(ty);
+    }
 }
 
+// Put the world back on a screen row that text was printed over.
+static void restore_row(unsigned char y) {
+    y += (unsigned char)(CamY >> 3);
+    fill_row(y);
+    put_row(y);
+}
+
+static void message(const char *s) {
+    clear_row(MSG_ROW);
+    print_centred(MSG_ROW, s);
+}
+
+// Versus arenas leave rows free for the HUD, so it stays up. Over a scrolling
+// arena it covers the picture: it is shown while the camera is at rest
+// (READY, game over) and removed with hide_hud() when the round starts.
 static void draw_hud(void) {
-    unsigned char x;
-    const char *name = ArenaNames[Arena];
-    unsigned char len = 0;
-    while (name[len]) len++;
+    if (Scrolling) {
+        flush_pending();
+        clear_row(0);
+        clear_row(1);
+    }
     if (OptVersus) {
         print_at(2, 1, "P1");
         print_digit(5, 1, Score[0]);
@@ -381,39 +615,51 @@ static void draw_hud(void) {
         print_at(23, 1, "LIVES");
         print_digit(29, 1, Lives);
     }
-    print_at((32 - len) >> 1, 1, name);
-    SMS_setNextTileatXY(0, 2);
-    for (x = 0; x < 32; x++) SMS_setTile(TILE_HUD_EDGE_H | TILE_FLIPPED_Y);
-    SMS_setNextTileatXY(0, 22);
-    for (x = 0; x < 32; x++) SMS_setTile(TILE_HUD_EDGE_H);
+    print_centred(1, Ar->name);
+    fill_screen_row(2, TILE_HUD_EDGE_H | TILE_FLIPPED_Y);
+    fill_screen_row(22, TILE_HUD_EDGE_H);
+}
+
+static void hide_hud(void) {
+    static const unsigned char rows[5] = { 0, 1, 2, 22, MSG_ROW };
+    unsigned char i;
+    if (!Scrolling) { clear_row(MSG_ROW); return; }
+    for (i = 0; i < 5; i++) restore_row(rows[i]);
 }
 
 // --------------------------------------------------------------- cycles ---
 #define TRAIL_STATE(i) ((i) ? CELL_TRAIL_P2 : CELL_TRAIL_P1)
 
+#define CELL(cx, cy) (((unsigned int)(cy) << 5) + (cx))
+
 static unsigned char cell_free(unsigned char cx, unsigned char cy) {
-    if (cx >= ARENA_N || cy >= ARENA_N) return 0;   // also catches wrap below 0
-    return Grid[(cy << 4) + cx] == CELL_FLOOR;
+    if (cx >= ArN || cy >= ArN) return 0;           // also catches wrap below 0
+    return Grid[CELL(cx, cy)] == CELL_FLOOR;
 }
 
-// Free cells ahead of (cx, cy) in direction dir, capped.
+// Free cells ahead of (cx, cy) in direction dir, capped. The wall ring
+// stops the walk, so there is no need to check the grid's bounds.
+static const signed char DirStep[4] = {1, ARENA_STRIDE, -1, -ARENA_STRIDE};
 static unsigned char free_run(unsigned char cx, unsigned char cy, unsigned char dir) {
+    const unsigned char *p = Grid + CELL(cx, cy);
+    signed char step = DirStep[dir];
     unsigned char n = 0;
     while (n < 8) {
-        cx += DirCX[dir];
-        cy += DirCY[dir];
-        if (!cell_free(cx, cy)) break;
+        p += step;
+        if (*p != CELL_FLOOR) break;
         n++;
     }
     return n;
 }
 
+// The CPU plans its next move while it is still riding into a cell (see
+// think), so it looks around from the cell being entered, CycNX / CycNY.
 static unsigned char ai_pick(unsigned char i) {
     unsigned char d = CycDir[i];
     unsigned char dl = (d + 3) & 3, dr = (d + 1) & 3;
-    unsigned char f = free_run(CycX[i], CycY[i], d);
-    unsigned char l = free_run(CycX[i], CycY[i], dl);
-    unsigned char r = free_run(CycX[i], CycY[i], dr);
+    unsigned char f = free_run(CycNX[i], CycNY[i], d);
+    unsigned char l = free_run(CycNX[i], CycNY[i], dl);
+    unsigned char r = free_run(CycNX[i], CycNY[i], dr);
     unsigned char side, sideRun;
     if (l > r || (l == r && (rnd() & 1))) { side = dl; sideRun = l; }
     else                                  { side = dr; sideRun = r; }
@@ -423,7 +669,7 @@ static unsigned char ai_pick(unsigned char i) {
     return d;
 }
 
-static void tail_push(unsigned char i, unsigned char cell) {
+static void tail_push(unsigned char i, unsigned int cell) {
     Tail[i][TailHead[i]] = cell;
     TailHead[i] = (TailHead[i] + 1) & (TAIL_MAX - 1);
     TailLen[i]++;
@@ -441,11 +687,13 @@ static void load_cycle_sprites(void) {
                       NumCyc <= 2 ? i * 32 : i * 16, bytes);
     }
     SMS_loadTiles(gfx_sprite_tiles_bin + GFX_CRASH_OFFSET, 64, GFX_CRASH_BYTES);
+    SMS_loadTiles(gfx_sprite_tiles_bin + GFX_MARKER_OFFSET, GFX_MARKER_TILE, GFX_MARKER_BYTES);
 }
 
 static void start_round(void) {
     unsigned int n;
-    unsigned char i;
+    unsigned char i, k;
+    const unsigned char *start;
     SMS_displayOff();
     hide_sprites();
 
@@ -470,28 +718,71 @@ static void start_round(void) {
     CycHuman[0] = CycHuman[1] = 0;
 #endif
 
-    ClassMap = ArenaClassMap[Arena];
-    for (n = 0; n < ARENA_N * ARENA_N; n++) Grid[n] = ArenaCells[Arena][n];
+    load_cycle_sprites();
+
+    camera_reset();
+    Ar = &Arenas[Arena];
+    ArN = Ar->n;
+    ArU0 = Ar->u0;
+    ArVh = Ar->v0 >> 1;
+    WorldW = Ar->w;
+    WorldH = Ar->h;
+    Scrolling = Ar->scroll;
+    CamMaxX = ((int)WorldW << 3) - 256;
+    CamMaxY = ((int)WorldH << 3) - 192;
+    for (i = 0, n = 0; i < WorldH; i++, n += WorldW) RowOff[i] = n;
+    ClassTiles = ArenaClassTiles[Ar->size];
+    if (TilesLoaded != Ar->size) {                  // small and big arenas have their own tiles
+        const ArenaTileSet *ts = &ArenaTileSets[Ar->size];
+        SMS_mapROMBank(ts->a_bank);
+        SMS_loadTiles(ts->a, GFX_SET_A_TILE, ts->a_size);
+        if (ts->b_size) {
+            SMS_mapROMBank(ts->b_bank);
+            SMS_loadTiles(ts->b, GFX_SET_B_TILE, ts->b_size);
+        }
+        TilesLoaded = Ar->size;
+    }
+
+    SMS_mapROMBank(Ar->cells_bank);
+    for (n = 0; n < (unsigned int)ArN * ARENA_STRIDE; n++) Grid[n] = Ar->cells[n];
     for (i = 0; i < NumCyc; i++) {
-        CycX[i] = CycNX[i] = ArenaStarts[i][0];
-        CycY[i] = CycNY[i] = ArenaStarts[i][1];
-        CycDir[i] = CycWant[i] = ArenaStarts[i][2];
+        start = ArenaStarts[Ar->size][i];
+        CycX[i] = CycNX[i] = start[0];
+        CycY[i] = CycNY[i] = start[1];
+        CycDir[i] = CycWant[i] = start[2];
         CycSteps[i] = CycleTypes[CycType[i]].steps;
+        for (k = 0; k < CycSteps[i]; k++) {
+            StepOX[i][k] = (unsigned char)(k << 3) / CycSteps[i];
+            StepOY[i][k] = (unsigned char)(k << 2) / CycSteps[i];
+        }
         CycStep[i] = 0;
         CycAlive[i] = 1;
         CycBoom[i] = 0;
         CycCount[i] = 0;
         CycJump[i] = 0;
+        CycDU[i] = CycDV[i] = 0;
+        cell_base(i);
+        Order[i] = i;
         TailHead[i] = TailLen[i] = 0;
-        Grid[(CycY[i] << 4) + CycX[i]] = TRAIL_STATE(i);
-        tail_push(i, (CycY[i] << 4) + CycX[i]);
+        Grid[CELL(CycX[i], CycY[i])] = TRAIL_STATE(i);
+        tail_push(i, CELL(CycX[i], CycY[i]));
     }
 
-    load_cycle_sprites();
+    SMS_mapROMBank(Ar->tiles_bank);
+    memcpy(World, Ar->tiles, ((unsigned int)WorldW * WorldH) << 1);
+    // The class map's bank stays mapped for the whole round: paint_tile reads
+    // it whenever a cell changes.
+    ClassMap = Ar->map;
+    SMS_mapROMBank(Ar->map_bank);
     clear_screen();
+    for (i = 0; i < NumCyc; i++) paint_cell(CycX[i], CycY[i], TRAIL_STATE(i));
+    update_positions();
+    camera_update(1);
+    if (Scrolling) SMS_VDPturnOnFeature(VDPFEATURE_LEFTCOLBLANK);
+    apply_scroll();
     draw_arena();
     draw_hud();
-    print_at(13, MSG_ROW, "READY!");
+    message("READY!");
     music_play(SONG_GAME);
     SMS_displayOn();
     State = ST_READY;
@@ -500,16 +791,10 @@ static void start_round(void) {
 
 static void start_match(void) {
     SMS_displayOff();
-    SMS_mapROMBank(gfx_game_tiles_a_bin_bank);
-    SMS_loadTiles(gfx_game_tiles_a_bin, GFX_SET_A_TILE, gfx_game_tiles_a_bin_size);
-#if GFX_GAME_HAS_B
-    SMS_mapROMBank(gfx_game_tiles_b_bin_bank);
-    SMS_loadTiles(gfx_game_tiles_b_bin, GFX_SET_B_TILE, gfx_game_tiles_b_bin_size);
-#endif
     Score[0] = Score[1] = 0;
     Level_ = 0;
     Lives = START_LIVES;
-#ifdef AUTOTEST
+#if defined(AUTOTEST) && !defined(AUTOTEST_VERSUS)
     Level_ = AUTOTEST_LEVEL;
 #endif
     start_round();
@@ -556,11 +841,12 @@ static void read_input(unsigned char i) {
         nx = CycX[i] + DirCX[want];
         ny = CycY[i] + DirCY[want];
         if (cell_free(nx, ny)) {
-            Grid[(CycNY[i] << 4) + CycNX[i]] = CELL_FLOOR;
-            Grid[(ny << 4) + nx] = TRAIL_STATE(i);
+            Grid[CELL(CycNX[i], CycNY[i])] = CELL_FLOOR;
+            Grid[CELL(nx, ny)] = TRAIL_STATE(i);
             CycNX[i] = nx;
             CycNY[i] = ny;
             CycDir[i] = want;
+            aim(i);
             sfx_blip(0x60 + (i << 4));
         }
     }
@@ -572,25 +858,32 @@ static void read_inputs(void) {
         if (CycHuman[i]) read_input(i);
 }
 
+// Take cycle i's trail off a cell.
+static void erase_cell(unsigned int cell, unsigned char i) {
+    Grid[cell] = CELL_FLOOR;
+    paint_cell(cell & (ARENA_STRIDE - 1), cell >> 5, -(signed char)TRAIL_STATE(i));
+}
+
 // Called when cycle i reaches the centre of a new cell.
 static void arrive(unsigned char i) {
     const CycleType *t = &CycleTypes[CycType[i]];
-    unsigned char prev = (CycY[i] << 4) + CycX[i];
-    unsigned char old;
+    unsigned int prev = CELL(CycX[i], CycY[i]);
+    unsigned int old;
     CycX[i] = CycNX[i];
     CycY[i] = CycNY[i];
-    draw_cell(CycX[i], CycY[i]);
+    cell_base(i);
+    paint_cell(CycX[i], CycY[i], TRAIL_STATE(i));
     CycCount[i]++;
 
     if (t->trail == TRAIL_FADE) {
-        tail_push(i, (CycY[i] << 4) + CycX[i]);
+        tail_push(i, CELL(CycX[i], CycY[i]));
         if (TailLen[i] > t->len) {
             old = Tail[i][(TailHead[i] - TailLen[i]) & (TAIL_MAX - 1)];
             TailLen[i]--;
-            set_cell(old, CELL_FLOOR);
+            erase_cell(old, i);
         }
     } else if (t->trail == TRAIL_DASH) {
-        if (CycCount[i] % 3 == 0) set_cell(prev, CELL_FLOOR);
+        if (CycCount[i] % 3 == 0) erase_cell(prev, i);
     }
 }
 
@@ -598,7 +891,7 @@ static void arrive(unsigned char i) {
 // just to be unpredictable. Returns 0 (no jump), 1 (left) or 2 (right).
 static unsigned char ai_jump(unsigned char i) {
     unsigned char d = CycDir[i];
-    unsigned char fx = CycX[i] + DirCX[d], fy = CycY[i] + DirCY[d];
+    unsigned char fx = CycNX[i] + DirCX[d], fy = CycNY[i] + DirCY[d];
     unsigned char dl = (d + 3) & 3, dr = (d + 1) & 3;
     unsigned char l = cell_free(fx + DirCX[dl], fy + DirCY[dl]);
     unsigned char r = cell_free(fx + DirCX[dr], fy + DirCY[dr]);
@@ -612,7 +905,19 @@ static unsigned char ai_jump(unsigned char i) {
     return l ? 1 : 2;
 }
 
-static void update_cycles(void) {
+// A CPU cycle plans its next move a few frames before it reaches the cell
+// centre, and leaves it in CycWant / CycJump like a player's buttons would.
+// Each cycle thinks on a different frame: several of them looking around on
+// the same frame would not fit in one frame.
+static void think(unsigned char i) {
+    unsigned char jump = 0;
+    if (CycleTypes[CycType[i]].jump) jump = ai_jump(i);
+    CycJump[i] = jump;
+    if (!jump) CycWant[i] = ai_pick(i);
+}
+
+// Every cycle that is at a cell centre sets off for its next cell.
+static void decide(void) {
     unsigned char i, j, jump, side;
     unsigned char deciding[MAX_CYC], hit[MAX_CYC];
 
@@ -621,14 +926,9 @@ static void update_cycles(void) {
         if (!CycAlive[i] || CycStep[i] != 0) continue;
         deciding[i] = 1;
         jump = 0;
-        if (CycHuman[i]) {
-            if (CycWant[i] != CycDir[i]) sfx_blip(0x60 + (i << 4));
-            CycDir[i] = CycWant[i];
-            jump = CycJump[i];
-        } else {
-            if (CycleTypes[CycType[i]].jump) jump = ai_jump(i);
-            if (!jump) CycDir[i] = CycWant[i] = ai_pick(i);
-        }
+        if (CycHuman[i] && CycWant[i] != CycDir[i]) sfx_blip(0x60 + (i << 4));
+        CycDir[i] = CycWant[i];
+        jump = CycJump[i];
         CycJump[i] = 0;
         CycNX[i] = CycX[i] + DirCX[CycDir[i]];
         CycNY[i] = CycY[i] + DirCY[CycDir[i]];
@@ -642,6 +942,7 @@ static void update_cycles(void) {
                 sfx_blip(0x38);
             }
         }
+        aim(i);
     }
     // Head-on into the same cell on the same frame: both lose.
     for (i = 0; i < NumCyc; i++)
@@ -651,15 +952,25 @@ static void update_cycles(void) {
     for (i = 0; i < NumCyc; i++) {
         if (!deciding[i]) continue;
         if (!hit[i] && cell_free(CycNX[i], CycNY[i])) {
-            Grid[(CycNY[i] << 4) + CycNX[i]] = TRAIL_STATE(i);     // claim it
+            Grid[CELL(CycNX[i], CycNY[i])] = TRAIL_STATE(i);       // claim it
         } else {
             CycAlive[i] = 0;
             CycBoom[i] = 32;
             sfx_crash();
         }
     }
+}
+
+static void update_cycles(void) {
+    unsigned char i, any = 0;
+    for (i = 0; i < NumCyc; i++)
+        if (CycAlive[i] && CycStep[i] == 0) any = 1;
+    if (any) decide();
+    CHK(5);
     for (i = 0; i < NumCyc; i++) {
-        if (CycAlive[i] && ++CycStep[i] == CycSteps[i]) {
+        if (!CycAlive[i]) continue;
+        if (!CycHuman[i] && CycStep[i] == (unsigned char)(CycSteps[i] - 1 - i)) think(i);
+        if (++CycStep[i] == CycSteps[i]) {
             CycStep[i] = 0;
             arrive(i);
         }
@@ -677,46 +988,66 @@ static unsigned char round_decided(void) {
     return 1;
 }
 
-static void draw_cycle(unsigned char i) {
-    unsigned char d = CycDir[i];
-    unsigned char x = (unsigned char)((CycX[i] - CycY[i] + ARENA_U0) << 3);
-    unsigned char y = (unsigned char)(((CycX[i] + CycY[i] + ARENA_V0) << 2) + 4);
-    // Slide from the current cell towards the one being entered. In screen
-    // cell units a straight move is (+-1, +-1) and a side-jump (+-2, 0) or (0, +-2).
-    signed char du = (signed char)(CycNX[i] - CycNY[i]) - (signed char)(CycX[i] - CycY[i]);
-    signed char dv = (signed char)(CycNX[i] + CycNY[i]) - (signed char)(CycX[i] + CycY[i]);
-    signed char ox = (signed char)((unsigned char)(CycStep[i] << 3) / CycSteps[i]);
-    signed char oy = (signed char)((unsigned char)(CycStep[i] << 2) / CycSteps[i]);
-    unsigned char frame;
-    x += (unsigned char)(du * ox);
-    y += (unsigned char)(dv * oy);
+// Screen position of cycle i, into ScrX / ScrY.
+// Keep this as separate steps on globals: an expression such as
+// "x - CamX - 8" passed straight to a function makes SDCC 4.5.0 overwrite
+// the pointer it is reading CamX through (wrong high byte).
+static void to_screen(unsigned char i) {
+    ScrX = CycPX[i];
+    ScrX -= CamX;
+    ScrY = CycPY[i];
+    ScrY -= CamY;
+}
 
+// Scrolling arenas: a rival that is off the screen gets a small marker on the
+// screen edge, in its direction. Returns 1 if cycle i (at ScrX / ScrY) is
+// off the screen.
+static unsigned char draw_marker(void) {
+    static int x, y;
+    x = ScrX;
+    y = ScrY - 4;
+    if (x >= 8 && x < 256 && y >= 0 && y < 192) return 0;          // in view
+    if (x < 12) x = 12;
+    if (x > 250) x = 250;
+    if (y < 4) y = 4;
+    if (y > 186) y = 186;
+    SMS_addSprite((unsigned char)(x - 3), (unsigned char)(y - 3), GFX_MARKER_TILE);
+    return 1;
+}
+
+static void draw_cycle(unsigned char i) {
+    static unsigned char frame;
+    static int x, y;
+    to_screen(i);
     if (!CycAlive[i]) {
         if (!CycBoom[i]) return;                     // explosion finished
         frame = SPRFRAME_CRASH + ((32 - CycBoom[i]) >> 3);
         CycBoom[i]--;
-    } else if (NumCyc <= 2) {
-        frame = (i << 3) + (((Frame >> 2) & 1) << 2) + d;
     } else {
-        frame = (i << 2) + d;
+        if (i && Scrolling && draw_marker()) return;
+        if (NumCyc <= 2) frame = (i << 3) + (((Frame >> 2) & 1) << 2) + CycDir[i];
+        else             frame = (i << 2) + CycDir[i];
     }
-    SMS_addMetaSprite(x, y, GfxMetaSprites[frame]);
+    // A 16x16 frame is two 8x16 sprites; each is dropped if it is off the screen.
+    x = ScrX - GFX_SPRITE_AX;
+    y = ScrY - GFX_SPRITE_AY;
+    if (y < -15 || y > 191) return;
+    frame <<= 2;
+    if (x >= 0 && x < 256) SMS_addSprite((unsigned char)x, (unsigned char)y, frame);
+    x += 8;
+    if (x >= 0 && x < 256) SMS_addSprite((unsigned char)x, (unsigned char)y, frame + 2);
 }
 
 static void draw_cycles(void) {
-    // Cycles lower on screen go first so they are drawn in front.
-    unsigned char done = 0, n, i, best, bestv, v;
-    for (n = 0; n < NumCyc; n++) {
-        best = 0xFF;
-        bestv = 0;
-        for (i = 0; i < NumCyc; i++) {
-            if (done & (1 << i)) continue;
-            v = CycX[i] + CycY[i];
-            if (best == 0xFF || v > bestv) { best = i; bestv = v; }
-        }
-        done |= 1 << best;
-        draw_cycle(best);
+    // Cycles lower on screen go first so they are drawn in front. The order
+    // changes slowly, so one pass of a bubble sort per frame keeps it right.
+    unsigned char n, a, b;
+    for (n = 0; n + 1 < NumCyc; n++) {
+        a = Order[n];
+        b = Order[n + 1];
+        if (CycPY[a] < CycPY[b]) { Order[n] = b; Order[n + 1] = a; }
     }
+    for (n = 0; n < NumCyc; n++) draw_cycle(Order[n]);
 }
 
 // ---------------------------------------------------------------- menus ---
@@ -767,6 +1098,8 @@ static void draw_riders(void) {
 static void show_title(void) {
     SMS_displayOff();
     hide_sprites();
+    camera_reset();
+    TilesLoaded = 0xFF;                             // the title's tiles replace the arena's
     load_rider_sprites();
     music_play(SONG_TITLE);
     SMS_mapROMBank(gfx_title_tiles_a_bin_bank);
@@ -805,7 +1138,7 @@ static void draw_menu_row(unsigned char r) {
         break;
     case 3:
         label = "ARENA";
-        value = OptVersus ? ArenaNames[OptArena] : "-";
+        value = OptVersus ? Arenas[OptArena].name : "-";
         hint = OptVersus ? "" : "ARENA SET BY LEVEL";
         break;
     default:
@@ -828,6 +1161,7 @@ static void show_menu(void) {
     unsigned char r;
     SMS_displayOff();
     hide_sprites();
+    camera_reset();
     clear_screen();
     load_rider_sprites();
     music_play(SONG_TITLE);
@@ -864,7 +1198,7 @@ static void update_menu(void) {
             if (OptVersus) OptType[1] = (OptType[1] + GFX_CYCLE_TYPES + step) % GFX_CYCLE_TYPES;
             break;
         case 3:
-            if (OptVersus) OptArena = (OptArena + ARENA_COUNT + step) % ARENA_COUNT;
+            if (OptVersus) OptArena = (OptArena + ARENA_SMALL_COUNT + step) % ARENA_SMALL_COUNT;
             break;
         default:
             OptTurnSteer ^= 1;
@@ -880,11 +1214,9 @@ static void update_menu(void) {
 }
 
 static void match_over(const char *msg, unsigned char won) {
-    unsigned char len = 0;
-    while (msg[len]) len++;
     hide_sprites();
     draw_hud();
-    print_at((32 - len) >> 1, MSG_ROW, msg);
+    message(msg);
     music_stop();
     music_play(won ? SONG_WIN : SONG_OVER);
     State = ST_OVER;
@@ -920,6 +1252,7 @@ static void end_round(void) {
 void main(void) {
     SMS_displayOff();
     sfx_init();
+    TilesLoaded = 0xFF;
     SMS_setSpriteMode(SPRITEMODE_TALL);
     SMS_useFirstHalfTilesforSprites(1);
     SMS_mapROMBank(gfx_bg_pal_bin_bank);
@@ -931,6 +1264,11 @@ void main(void) {
     Seed = 0xACE1;
     OptType[1] = TYPE_SPRINTER;
 #if defined(AUTOTEST)
+    SMS_setFrameInterruptHandler(tick);
+#ifdef AUTOTEST_VERSUS
+    OptVersus = 1;
+    OptArena = AUTOTEST_LEVEL;
+#endif
     start_match();
 #elif defined(AUTOMENU)
     show_menu();
@@ -939,14 +1277,28 @@ void main(void) {
 #endif
 
     for (;;) {
+#ifdef AUTOTEST
+        EndLine = VCount;
+        if (State == ST_PLAY && EndLine < 0xC0 && EndLine > EndLineMax) EndLineMax = EndLine;
+#endif
         SMS_waitForVBlank();
+#ifdef AUTOTEST
+        if (State == ST_PLAY) {
+            PlayFrames++;
+            if ((unsigned char)(Ticks - LastTick) > 1) Overruns++;
+        }
+        LastTick = Ticks;
+#endif
+        apply_scroll();
         UNSAFE_SMS_copySpritestoSAT();
+        flush_pending();
         SMS_initSprites();
         animate_palette();
         sfx_frame();
         music_frame();
         Keys = SMS_getKeysPressed();
         Frame++;
+        CHK(0);
 
         switch (State) {
         case ST_TITLE:
@@ -972,7 +1324,7 @@ void main(void) {
             read_inputs();
             draw_cycles();
             if (--StateTimer == 0) {
-                clear_row(MSG_ROW);
+                hide_hud();
                 State = ST_PLAY;
             }
             break;
@@ -980,16 +1332,23 @@ void main(void) {
         case ST_PLAY:
             read_inputs();
             update_cycles();
+            CHK(1);
             if (round_decided()) {
                 music_stop();
                 music_play((OptVersus || CycAlive[0]) ? SONG_CLEAR : SONG_FAIL);
                 State = ST_CRASH;
                 StateTimer = 64;                     // explosion + short pause
             }
+            update_positions();
+            CHK(2);
+            camera_update(0);
+            CHK(3);
             draw_cycles();
+            CHK(4);
             break;
 
         case ST_CRASH:
+            camera_update(0);
             draw_cycles();
             if (--StateTimer == 0) end_round();
             break;

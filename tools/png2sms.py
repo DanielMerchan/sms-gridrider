@@ -3,19 +3,19 @@
 
 Reads   resources/manual/<name>.png if present, else resources/gen/<name>.png
         (sprites, font, hud, title) and the arena scenery from arenas.py
-Writes  assets/gfx_sprite_tiles.bin   8 cycle sets (1024 bytes each) + crash
+Writes  assets/gfx_sprite_tiles.bin   cycle sets (1024 bytes each), crash, marker
         assets/gfx_title_sprites.bin  side-view riders for the title and menu
         assets/gfx_common_tiles.bin   font + hud, always loaded at tile 256
         assets/gfx_title_tiles_a.bin  title screen tiles   (+ _b if it overflows)
         assets/gfx_title_map.bin      32x24 tilemap, 16-bit LE
-        assets/gfx_game_tiles_a.bin   arena tiles          (+ _b if it overflows)
+        assets/gfx_game<n>_tiles_a.bin  arena tiles, one set per arena size (+ _b)
         assets/gfx_bg_pal.bin, assets/gfx_spr_pal.bin
         gfx_ids.h                     tile ids, metasprites, arena tables
         resources/gen/contact_sheet.png
 
 VRAM layout (sprites use tiles 0..255, SMS_useFirstHalfTilesforSprites(1)):
-    0   .. 79    sprites: player-1 cycle, player-2 cycle, crash
-    80  .. 255   overflow part (_b) of the current screen's tile set
+    0   .. 81    sprites: cycles, crash, off-screen marker
+    82  .. 255   overflow part (_b) of the current screen's tile set
     256 .. 306   font + hud
     307 .. 447   first part (_a) of the current screen's tile set
 Title and game tile sets share the same slots; load the one you show.
@@ -38,7 +38,17 @@ MANUAL = os.path.join(ROOT, "resources", "manual")
 ASSETS = os.path.join(ROOT, "assets")
 
 BG_BASE = 256
-SPRITE_SLOTS = SPRITE_FRAMES * 4          # sprite tiles kept in VRAM
+MARKER_TILE = SPRITE_FRAMES * 4           # off-screen rival marker, one 8x16 sprite
+SPRITE_SLOTS = MARKER_TILE + 2            # sprite tiles kept in VRAM
+# The marker: a small orange diamond (sprite palette indices, 0 = transparent).
+MARKER = ["...1....",
+          "..181...",
+          ".18781..",
+          "1877781.",
+          ".18781..",
+          "..181...",
+          "...1....",
+          "........"]
 SET_A_BASE, SET_A_MAX = BG_BASE + FONT_TILES + HUD_TILES, 448 - (BG_BASE + FONT_TILES + HUD_TILES)
 SET_B_BASE, SET_B_MAX = SPRITE_SLOTS, 256 - SPRITE_SLOTS
 FLIP_X, FLIP_Y = 0x0200, 0x0400
@@ -119,7 +129,7 @@ class TileSet:
 def main():
     os.makedirs(ASSETS, exist_ok=True)
     for old in os.listdir(ASSETS):                 # drop outputs of older layouts
-        if old.startswith("gfx_") and old.endswith(".bin"):
+        if old.startswith(("gfx_", "arena_")) and old.endswith(".bin"):
             os.remove(os.path.join(ASSETS, old))
 
     # ---- sprites: each 16x16 frame -> 4 tiles in 8x16 order (TL, BL, TR, BR)
@@ -131,6 +141,9 @@ def main():
     for c, r in frames:
         for dx, dy in ((0, 0), (0, 8), (8, 0), (8, 8)):
             sprite_tiles.append(crop(sheet, c * SPRITE_FRAME + dx, r * SPRITE_FRAME + dy, 8, 8))
+
+    sprite_tiles.append([[0 if ch == "." else int(ch) for ch in row] for row in MARKER])
+    sprite_tiles.append([[0] * 8 for _ in range(8)])
 
     # ---- title / menu riders: four 16x16 frames, then four 8x16 beam pieces
     rsheet = load("title_sprites", 4 * SPRITE_FRAME + 4 * 8, SPRITE_FRAME, PALETTE_SPR_RGB)
@@ -161,8 +174,18 @@ def main():
 
     # ---- arenas
     data = arenas.build()
-    game_set = TileSet("arena tile set", common_lookup)
-    class_tiles = [game_set.entry(t) for t in data["tiles"]]
+    # One tile set per arena size: all the arenas together need more tiles
+    # than fit in VRAM, and only one size is on screen at a time.
+    game_sets, class_tiles = [], []
+    for g in arenas.SIZES:
+        used = set()
+        for a in data["arenas"]:
+            if a["geo"] is g:
+                used |= a["entries"]
+        ts = TileSet(f"arena tile set {len(game_sets)}", common_lookup)
+        class_tiles.append([ts.entry(t) if i in used else 0
+                            for i, t in enumerate(data["tiles"])])
+        game_sets.append(ts)
 
     outputs = {
         "gfx_sprite_tiles.bin": b"".join(encode_tile(t) for t in sprite_tiles),
@@ -172,8 +195,22 @@ def main():
         "gfx_bg_pal.bin": bytes(sms_colour_byte(c) for c in PALETTE_BG),
         "gfx_spr_pal.bin": bytes(sms_colour_byte(c) for c in PALETTE_SPR),
     }
+    assert len(data["classes"]) <= 256, "class numbers no longer fit in a byte"
+    for a in data["arenas"]:
+        stem = arenas.file_stem(a)
+        outputs[stem + "_map.bin"] = bytes(a["classmap"])
+        cells = bytearray()
+        for row in a["grid"]:          # rows padded to the game's grid stride
+            cells += bytes(min(c, arenas.WALL) for c in row)
+            cells += bytes([arenas.WALL] * (arenas.STRIDE - len(row)))
+        outputs[stem + "_cells.bin"] = bytes(cells)
+        words = bytearray()            # ArenaClassTiles index of every tile, all cells empty
+        for c in a["classmap"]:
+            e = data["classes"][c][2]
+            words += bytes((e & 0xFF, e >> 8))
+        outputs[stem + "_tiles.bin"] = bytes(words)
     sizes = {}
-    for label, ts in (("title", title_set), ("game", game_set)):
+    for label, ts in [("title", title_set)] + [(f"game{i}", ts) for i, ts in enumerate(game_sets)]:
         a, b = ts.bins()
         outputs[f"gfx_{label}_tiles_a.bin"] = a
         if b:
@@ -185,8 +222,9 @@ def main():
         print(f"wrote assets/{name}  {len(blob)} bytes")
 
     write_header(sizes, data, class_tiles)
-    preview(sheet, common, title_img, data, game_set)
-    print(f"title tiles {sizes['title'][0]}, arena tiles {sizes['game'][0]} "
+    preview(sheet, common, title_img, data, game_sets)
+    print(f"title tiles {sizes['title'][0]}, arena tiles "
+          f"{' / '.join(str(sizes[f'game{i}'][0]) for i in range(len(game_sets)))} "
           f"(max {SET_A_MAX + SET_B_MAX}), tile classes {len(data['classes'])}")
 
 
@@ -204,13 +242,28 @@ def write_header(sizes, data, class_tiles):
     L.append("#define GFX_IDS_H")
     L.append("")
     L.append("// ---- VRAM layout (SPRITEMODE_TALL, SMS_useFirstHalfTilesforSprites(1))")
-    L.append("// 0..79 sprites, 80..255 screen set part B, 256.. font + hud, then screen set part A")
+    L.append(f"// 0..{SPRITE_SLOTS - 1} sprites, {SPRITE_SLOTS}..255 screen set part B, 256.. font + hud, then screen set part A")
     L.append(f"#define GFX_SPRITE_TILE_COUNT   {SPRITE_SLOTS}")
     L.append(f"#define GFX_BG_TILE_BASE        {BG_BASE}")
     L.append(f"#define GFX_SET_A_TILE          {SET_A_BASE}     // load gfx_<screen>_tiles_a here")
     L.append(f"#define GFX_SET_B_TILE          {SET_B_BASE}      // load gfx_<screen>_tiles_b here")
     L.append(f"#define GFX_TITLE_HAS_B         {int(sizes['title'][1])}")
-    L.append(f"#define GFX_GAME_HAS_B          {int(sizes['game'][1])}")
+    L.append("// The arena tiles come in one set per arena size (ArenaDef.size): load both")
+    L.append("// parts of ArenaTileSets[size] (part b may be empty).")
+    L.append("typedef struct {")
+    L.append("    const unsigned char *a, *b;")
+    L.append("    unsigned int a_size, b_size;")
+    L.append("    unsigned char a_bank, b_bank;")
+    L.append("} ArenaTileSet;")
+    L.append(f"static const ArenaTileSet ArenaTileSets[{len(arenas.SIZES)}] = {{")
+    for i in range(len(arenas.SIZES)):
+        a = f"gfx_game{i}_tiles_a_bin"
+        b = f"gfx_game{i}_tiles_b_bin"
+        if sizes[f"game{i}"][1]:
+            L.append(f"    {{ {a}, {b}, {a}_size, {b}_size, {a}_bank, {b}_bank }},")
+        else:
+            L.append(f"    {{ {a}, 0, {a}_size, 0, {a}_bank, 0 }},")
+    L.append("};")
     L.append("")
     L.append("// ---- Palette animation: write GfxXxxCycle[step] to the palette entry")
     for name, idx, cyc, which in (("NEON", BG_NEON, NEON_CYCLE, "background"),
@@ -243,18 +296,20 @@ def write_header(sizes, data, class_tiles):
     L.append(f"#define GFX_CYCLE_HALF_BYTES    {4 * 4 * 32}")
     L.append(f"#define GFX_CRASH_OFFSET        {CYCLE_SETS * 8 * 4 * 32}")
     L.append(f"#define GFX_CRASH_BYTES         {4 * 4 * 32}")
+    L.append("// Marker for a rival that is off the screen: one 8x16 sprite, the diamond is")
+    L.append("// 7x7 pixels at its top left. Load GFX_MARKER_BYTES at tile GFX_MARKER_TILE.")
+    L.append(f"#define GFX_MARKER_OFFSET       {(CYCLE_SETS * 8 + 4) * 4 * 32}")
+    L.append(f"#define GFX_MARKER_BYTES        {2 * 32}")
+    L.append(f"#define GFX_MARKER_TILE         {MARKER_TILE}")
     L.append(f"// Cycle types: {', '.join(f'{i}={n}' for i, n in enumerate(CYCLE_TYPE_NAMES))}")
     L.append(f"// Headings: {', '.join(f'{i}={h}' for i, h in enumerate(HEADINGS))}")
     L.append(f"#define SPRFRAME_PLAYER         {FRAME_PLAYER}       // + anim (0..1) * 4 + heading")
     L.append(f"#define SPRFRAME_RIVAL          {FRAME_RIVAL}")
     L.append(f"#define SPRFRAME_CRASH          {FRAME_CRASH}      // + step (0..3)")
-    L.append("// Pass the screen position of the cell centre to")
-    L.append("// SMS_addMetaSprite(x, y, GfxMetaSprites[frame]).")
-    L.append(f"static const signed char GfxMetaSprites[{SPRITE_FRAMES}][7] = {{")
-    for i in range(SPRITE_FRAMES):
-        t = i * 4
-        L.append(f"    {{ {-ax}, {-ay}, {t}, {8 - ax}, {-ay}, {t + 2}, (signed char)METASPRITE_END }},")
-    L.append("};")
+    L.append("// A frame is two 8x16 sprites: tile frame * 4 at (x - AX, y - AY) and tile")
+    L.append("// frame * 4 + 2 at (x - AX + 8, y - AY), where (x, y) is the cell centre.")
+    L.append(f"#define GFX_SPRITE_AX           {ax}")
+    L.append(f"#define GFX_SPRITE_AY           {ay}")
     L.append("")
     L.append("// ---- Title / menu riders: load gfx_title_sprites_bin at sprite tile 0.")
     L.append("// A rider is two 8x16 sprites (tile, tile + 2); a beam piece is one.")
@@ -264,60 +319,73 @@ def write_header(sizes, data, class_tiles):
     L.append("#define BEAM_ORANGE_TILE        20")
     L.append("")
     L.append("// ---- Arenas (see tools/arenas.py)")
-    L.append("// Cell (cx, cy) is a 16x8 diamond at pixel (8u - 8, 4v) with")
-    L.append("// u = cx - cy + ARENA_U0, v = cx + cy + ARENA_V0. Its centre is (8u, 4v + 4).")
-    L.append("// Screen tile (tx, ty) shows parts of three cells A, B, C:")
+    L.append("// An arena is a world of w x h tiles. Small arenas (the first")
+    L.append("// ARENA_SMALL_COUNT, used by 2P versus) are exactly one screen; big ones scroll.")
+    L.append("// Cell (cx, cy) is a 16x8 diamond at world pixel (8u - 8, 4v) with")
+    L.append("// u = cx - cy + u0, v = cx + cy + v0. Its centre is (8u, 4v + 4).")
+    L.append("// World tile (tx, ty) shows parts of up to three cells:")
     L.append("//   tx even: A = (u=tx,   v=2ty), B = (u=tx+1, v=2ty-1), C = (u=tx+1, v=2ty+1)")
     L.append("//   tx odd:  A = (u=tx+1, v=2ty), B = (u=tx,   v=2ty-1), C = (u=tx,   v=2ty+1)")
-    L.append("// To draw it: class = ArenaClassMap[arena][(ty - ARENA_ROW_TOP) * 32 + tx],")
-    L.append("//   info = ArenaClassInfo[class],")
-    L.append("//   word = ArenaClassTiles[info.offset + a * info.ma + b * info.mb + c * info.mc]")
-    L.append("// where a, b, c are the states (0..2) of the cells; a multiplier of 0 means")
-    L.append("// that cell does not show in the tile (skip the lookup).")
+    L.append("// Its picture is ArenaClassTiles[offset + a * ma + b * mb + c * mc], where")
+    L.append("// class = map[ty * w + tx] gives offset and the multipliers, and a, b, c are")
+    L.append("// the states (0..2) of the cells. A multiplier of 0 means that cell does not")
+    L.append("// show in the tile. Classes below ARENA_STATIC_CLASSES show no cell at all.")
+    L.append("// The game keeps that index for every world tile in RAM (starting from the")
+    L.append("// arena's 'tiles' data, all cells empty), and when a cell changes state it")
+    L.append("// adds (new - old) * multiplier to the 2 or 4 tiles that show the cell.")
     L.append(f"#define ARENA_COUNT             {n_arena}")
-    L.append(f"#define ARENA_N                 {arenas.N}")
-    L.append(f"#define ARENA_U0                {arenas.U0}")
-    L.append(f"#define ARENA_V0                {arenas.V0}")
-    L.append(f"#define ARENA_ROW_TOP           {arenas.ROW_TOP}")
-    L.append(f"#define ARENA_ROWS              {arenas.ROWS}")
+    L.append(f"#define ARENA_SMALL_COUNT       {arenas.SMALL_COUNT}")
+    L.append(f"#define ARENA_STRIDE            {arenas.STRIDE}")
+    L.append(f"#define ARENA_MAX_N             {max(g.n for g in arenas.SIZES)}")
+    L.append(f"#define ARENA_MAX_H             {max(g.h for g in arenas.SIZES)}")
+    L.append(f"#define ARENA_MAX_TILES         {max(g.w * g.h for g in arenas.SIZES)}")
+    L.append(f"#define ARENA_ROW_TOP           {arenas.SMALL.row_top}       // small arenas: first row below the HUD")
+    L.append(f"#define ARENA_ROWS              {arenas.SMALL.rows}")
     L.append(f"#define CELL_FLOOR              {arenas.FLOOR}")
     L.append(f"#define CELL_TRAIL_P1           {arenas.TRAIL1}")
     L.append(f"#define CELL_TRAIL_P2           {arenas.TRAIL2}")
     L.append(f"#define CELL_WALL               {arenas.WALL}")
-    L.append("typedef struct { unsigned int offset; unsigned char ma, mb, mc; } ArenaClass;")
-    L.append(f"static const ArenaClass ArenaClassInfo[{len(data['classes'])}] = {{")
-    for _, (ma, mb, mc), off in data["classes"]:
-        L.append(f"    {{ {off}, {ma}, {mb}, {mc} }},")
-    L.append("};")
-    L.append(f"static const unsigned int ArenaClassTiles[{len(class_tiles)}] = {{")
-    L += c_rows(class_tiles, 12, "0x{:04X}")
-    L.append("};")
-    ctype = "unsigned char" if len(data["classes"]) <= 256 else "unsigned int"
-    L.append(f"static const {ctype} ArenaClassMap[{n_arena}][{arenas.ROWS * 32}] = {{")
-    for a in data["arenas"]:
-        L.append(f"  {{ // {a['name']}")
-        L += c_rows(a["classmap"], 32)
+    n_cls = len(data["classes"])
+    L.append(f"#define ARENA_STATIC_CLASSES    {data['n_static']}")
+    for slot, label in enumerate(("Ma", "Mb", "Mc")):
+        L.append(f"static const unsigned char ArenaClass{label}[{n_cls}] = {{")
+        L += c_rows([m[slot] for _, m, _ in data["classes"]], 32)
+        L.append("};")
+    L.append("// One table per arena size; pictures that size never shows are 0.")
+    L.append(f"static const unsigned int ArenaClassTiles[{len(class_tiles)}][{len(class_tiles[0])}] = {{")
+    for table in class_tiles:
+        L.append("  {")
+        L += c_rows(table, 12, "0x{:04X}")
         L.append("  },")
     L.append("};")
-    L.append(f"// Blocked cells ({arenas.WALL}: walls, blocks, pits) and floor ({arenas.FLOOR}), row = cy, column = cx")
-    L.append(f"static const unsigned char ArenaCells[{n_arena}][{arenas.N * arenas.N}] = {{")
+    L.append("// tiles: w * h ArenaClassTiles indices (16 bit) for the empty arena (banked).")
+    L.append("// map: w * h class numbers (banked). cells: n rows of ARENA_STRIDE bytes,")
+    L.append(f"// {arenas.WALL} = blocked (walls, blocks, pits), {arenas.FLOOR} = floor (banked).")
+    L.append("// size: index into ArenaStarts. scroll: the world is larger than the screen.")
+    L.append("typedef struct {")
+    L.append("    const char *name;")
+    L.append("    unsigned char n, u0, v0, w, h, size, scroll;")
+    L.append("    const unsigned char *map, *cells, *tiles;")
+    L.append("    unsigned char map_bank, cells_bank, tiles_bank;")
+    L.append("} ArenaDef;")
+    L.append(f"static const ArenaDef Arenas[{n_arena}] = {{")
     for a in data["arenas"]:
-        L.append(f"  {{ // {a['name']}")
-        for row in a["grid"]:
-            L.append("    " + ", ".join(str(min(c, arenas.WALL)) for c in row) + ",")
-        L.append("  },")
+        g, stem = a["geo"], arenas.file_stem(a)
+        L.append(f'    {{ "{a["name"]}", {g.n}, {g.u0}, {g.v0}, {g.w}, {g.h}, '
+                 f'{arenas.SIZES.index(g)}, {int(g.w > 32 or g.h > 24)}, '
+                 f'{stem}_map_bin, {stem}_cells_bin, {stem}_tiles_bin, '
+                 f'{stem}_map_bin_bank, {stem}_cells_bin_bank, {stem}_tiles_bin_bank }},')
     L.append("};")
-    L.append("// Start cell and heading (cx, cy, heading) for cycle slots 0..3")
-    L.append(f"#define ARENA_MAX_CYCLES        {len(arenas.STARTS)}")
-    L.append(f"static const unsigned char ArenaStarts[{len(arenas.STARTS)}][3] = {{")
-    for s in arenas.STARTS:
-        L.append(f"    {{ {s[0]}, {s[1]}, {s[2]} }},")
+    L.append("// Start cell and heading (cx, cy, heading) for cycle slots 0..3, per arena size")
+    L.append("#define ARENA_MAX_CYCLES        4")
+    L.append(f"static const unsigned char ArenaStarts[{len(arenas.SIZES)}][4][3] = {{")
+    for g in arenas.SIZES:
+        assert len(g.starts) == 4
+        L.append("    { " + ", ".join(f"{{ {s[0]}, {s[1]}, {s[2]} }}" for s in g.starts) + " },")
     L.append("};")
     for i, a in enumerate(data["arenas"]):
-        L.append(f"#define ARENA_{a['name']:<10}        {i}")
-    L.append(f"static const char * const ArenaNames[{n_arena}] = {{")
-    L.append("    " + ", ".join(f'"{a["name"]}"' for a in data["arenas"]))
-    L.append("};")
+        prefix = "ARENA_" if a["geo"] is arenas.SMALL else "ARENA_BIG_"
+        L.append(f"#define {prefix + a['name']:<22}  {i}")
     L.append("")
     L.append("#endif")
     with open(os.path.join(ROOT, "gfx_ids.h"), "w") as f:
@@ -325,10 +393,11 @@ def write_header(sizes, data, class_tiles):
     print("wrote gfx_ids.h")
 
 
-def preview(sheet, common, title_img, data, game_set):
+def preview(sheet, common, title_img, data, game_sets):
+    game_tiles = [t for ts in game_sets for t in ts.tiles + [[[13] * 8] * 8] * (-len(ts.tiles) % 32)]
     """Contact sheet: sprites, common tiles, arena tile set, title, arenas."""
     pad = 8
-    game_rows = (len(game_set.tiles) + 31) // 32
+    game_rows = (len(game_tiles) + 31) // 32
     com_rows = (len(common) + 31) // 32
     w = 256 + 2 * pad
     h = pad + len(sheet) + pad + com_rows * 8 + pad + game_rows * 8 + pad + 192 + pad
@@ -342,7 +411,7 @@ def preview(sheet, common, title_img, data, game_set):
     for i, tile in enumerate(common):
         blit(canvas, tile, pad + (i % 32) * 8, y + (i // 32) * 8)
     y += com_rows * 8 + pad
-    for i, tile in enumerate(game_set.tiles):
+    for i, tile in enumerate(game_tiles):
         blit(canvas, tile, pad + (i % 32) * 8, y + (i // 32) * 8)
     y += game_rows * 8 + pad
     blit(canvas, title_img, pad, y)
