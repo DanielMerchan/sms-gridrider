@@ -61,10 +61,21 @@ There are two steering modes, chosen with **STEER** in the menu.
 **TURN**: left and right turn the cycle 90 degrees relative to where it is
 heading, like a steering wheel. Up and down do nothing.
 
-**DIAGONAL** (default): the D-pad points where to go. The grid is drawn at 45 degrees, so the D-pad steers along the diagonals:
-**Up** = up-right, **Right** = down-right, **Down** = down-left, **Left** =
-up-left. You cannot reverse into your own trail. A turn pressed in the first
-half of a cell applies at once; later than that it applies at the next cell.
+**DIAGONAL** (default): the grid is drawn at 45 degrees, so a cycle always
+rides along a diagonal and can only turn onto the other diagonal. Each arrow
+picks the end of that diagonal on its side of the screen:
+
+| Heading | Right | Left | Up | Down |
+|---------|-------|------|----|------|
+| down-right or up-left | up-right | down-left | up-right | down-left |
+| down-left or up-right | down-right | up-left | up-left | down-right |
+
+So pressing Right always takes the turn that goes right, whichever way the
+cycle is heading, and there is never a "dead" arrow.
+
+In both modes a cycle cannot reverse into its own trail. A turn pressed in
+the first half of a cell applies at once; later than that it applies at the
+next cell.
 
 Player 1 uses controller 1, player 2 uses controller 2. In Emulicious the keys
 are set under *Options > Input*.

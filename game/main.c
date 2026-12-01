@@ -117,7 +117,6 @@ static unsigned char State;
 static unsigned char StateTimer;
 static unsigned char Frame;
 static unsigned int Keys;
-static unsigned int Held;
 static unsigned int Seed;
 
 static unsigned char SfxTone, SfxNoise;             // remaining frames
@@ -524,32 +523,29 @@ static void read_input(unsigned char i) {
     unsigned char want = CycWant[i];
     unsigned char nx, ny;
     unsigned char k = (unsigned char)(i ? (Keys >> 6) : Keys) & 0x3F;
-    unsigned char h = (unsigned char)(i ? (Held >> 6) : Held) & 0x3F;
-    // A fresh press wins; otherwise a held direction keeps being requested,
-    // so pressing slightly early or holding through a corner still turns.
     if (OptTurnSteer) {
-        // Turn mode: left/right turn relative to the cycle, like a steering
-        // wheel. Held keys are ignored here or the cycle would spin.
-        h = 0;
-        if (k & PORT_A_KEY_LEFT)       { want = (d + 3) & 3; k = 0; }
-        else if (k & PORT_A_KEY_RIGHT) { want = (d + 1) & 3; k = 0; }
-        k &= PORT_A_KEY_1 | PORT_A_KEY_2;
+        // Turn mode: left/right turn relative to the cycle, like a steering wheel.
+        if (k & PORT_A_KEY_LEFT)       want = (d + 3) & 3;
+        else if (k & PORT_A_KEY_RIGHT) want = (d + 1) & 3;
+    } else if (d & 1) {
+        // Diagonal mode. A cycle can only turn onto the other diagonal, which
+        // has two ends; each arrow picks the end that lies on its side of the
+        // screen. Heading SW or NE: the turns are SE (right, down) and NW
+        // (left, up).
+        if (k & (PORT_A_KEY_RIGHT | PORT_A_KEY_DOWN))    want = 0;
+        else if (k & (PORT_A_KEY_LEFT | PORT_A_KEY_UP))  want = 2;
+    } else {
+        // Heading SE or NW: the turns are NE (right, up) and SW (left, down).
+        if (k & (PORT_A_KEY_RIGHT | PORT_A_KEY_UP))      want = 3;
+        else if (k & (PORT_A_KEY_LEFT | PORT_A_KEY_DOWN)) want = 1;
     }
-    if (k & PORT_A_KEY_RIGHT)      want = 0;
-    else if (k & PORT_A_KEY_DOWN)  want = 1;
-    else if (k & PORT_A_KEY_LEFT)  want = 2;
-    else if (k & PORT_A_KEY_UP)    want = 3;
-    else if (k & (PORT_A_KEY_1 | PORT_A_KEY_2)) {
+    if (k & (PORT_A_KEY_1 | PORT_A_KEY_2)) {
         if (CycleTypes[CycType[i]].jump) {          // shifter: buttons side-jump
             CycJump[i] = (k & PORT_A_KEY_1) ? 1 : 2;
             return;
         }
         want = (k & PORT_A_KEY_1) ? ((d + 3) & 3) : ((d + 1) & 3);
     }
-    else if (h & PORT_A_KEY_RIGHT) want = 0;
-    else if (h & PORT_A_KEY_DOWN)  want = 1;
-    else if (h & PORT_A_KEY_LEFT)  want = 2;
-    else if (h & PORT_A_KEY_UP)    want = 3;
     if (want == ((d + 2) & 3)) return;              // no U-turns
     CycWant[i] = want;
 
@@ -815,7 +811,7 @@ static void draw_menu_row(unsigned char r) {
     default:
         label = "STEER";
         value = OptTurnSteer ? "TURN" : "DIAGONAL";
-        hint = OptTurnSteer ? "LEFT/RIGHT TURN THE CYCLE" : "PAD POINTS WHERE TO GO";
+        hint = OptTurnSteer ? "LEFT/RIGHT TURN THE CYCLE" : "ARROW = SIDE TO TURN TO";
         break;
     }
     clear_row(y);
@@ -950,7 +946,6 @@ void main(void) {
         sfx_frame();
         music_frame();
         Keys = SMS_getKeysPressed();
-        Held = SMS_getKeysHeld();
         Frame++;
 
         switch (State) {
