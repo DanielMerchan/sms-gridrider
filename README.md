@@ -100,10 +100,12 @@ tools/          art pipeline (Python)
   gen_art.py      draws sprites, font, HUD and title as PNGs in resources/gen/
   arenas.py       arena layouts and the 3D scenery renderer
   png2sms.py      converts everything to assets/*.bin and writes gfx_ids.h
+  music.py        songs for the PSG music player, writes music_data.h
   screenshot.py   composes the README pictures in resources/
 assets/         generated binaries, packed into ROM banks by assets2banks
 resources/gen/  generated PNGs and previews (contact_sheet.png, arena_*.png)
 gfx_ids.h       generated: tile ids, metasprites, arena tables
+music_data.h    generated: note table and songs
 lib/            devkitSMS headers and crt0
 emulicious/     bundled emulator
 *.h, main.c     an earlier engine skeleton in the project root (work in
@@ -151,9 +153,30 @@ the cycles' lights flicker. It costs no tiles and almost no CPU time.
 Title and arena tile sets share the same VRAM slots and are loaded when their
 screen is shown. Only the cycle sprites in use are loaded for each level.
 
+## Sound and music
+
+The game drives the SN76489 directly with a small player in `game/main.c`
+(`music_frame()`): lead, bass and a third voice on the three tone channels,
+hat and snare on the noise channel. There is a title theme, an in-game loop,
+and jingles for round clear, crash, match win and game over.
+
+Songs are written as text in `tools/music.py`, for example
+`"A4:2 -:2 C5:2 E5:4"` (note:length in ticks, `-` is a rest), and are compiled
+to `music_data.h` on every build. The chip cannot play below A2 (110 Hz); the
+tool rejects notes outside the range and checks that looping tracks stay in
+step.
+
+## Title and menu
+
+Two side-view light cycles streak across the top and bottom of the title and
+menu screens, each dragging a beam of light, and the title prompt blinks.
+The riders are extra sprites (`resources/gen/title_sprites.png`) loaded only
+on those screens.
+
 ## Limits and known gaps
 
-- Sound is a few PSG beeps and a crash noise; there is no music.
+- The music is simple three-voice PSG with plucked envelopes and a noise
+  drum track; sound effects briefly cut the third voice and the drums.
 - With three or four cycles on screen the cycles lose their two-frame
   animation, because VRAM only has room for one frame each.
 - Cycles are always drawn in front of walls and blocks, even when they are

@@ -74,6 +74,13 @@ static const signed char GfxMetaSprites[20][7] = {
     { -8, -10, 76, 0, -10, 78, (signed char)METASPRITE_END },
 };
 
+// ---- Title / menu riders: load gfx_title_sprites_bin at sprite tile 0.
+// A rider is two 8x16 sprites (tile, tile + 2); a beam piece is one.
+#define RIDER_BLUE_TILE         0       // rides right; + 4 for the second frame
+#define RIDER_ORANGE_TILE       8       // rides left;  + 4 for the second frame
+#define BEAM_BLUE_TILE          16      // solid; + 2 for the fading end piece
+#define BEAM_ORANGE_TILE        20
+
 // ---- Arenas (see tools/arenas.py)
 // Cell (cx, cy) is a 16x8 diamond at pixel (8u - 8, 4v) with
 // u = cx - cy + ARENA_U0, v = cx + cy + ARENA_V0. Its centre is (8u, 4v + 4).
