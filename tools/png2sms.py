@@ -4,6 +4,7 @@
 Reads   resources/manual/<name>.png if present, else resources/gen/<name>.png
         (sprites, font, hud, title) and the arena scenery from arenas.py
 Writes  assets/gfx_sprite_tiles.bin   8 cycle sets (1024 bytes each) + crash
+        assets/gfx_title_sprites.bin  side-view riders for the title and menu
         assets/gfx_common_tiles.bin   font + hud, always loaded at tile 256
         assets/gfx_title_tiles_a.bin  title screen tiles   (+ _b if it overflows)
         assets/gfx_title_map.bin      32x24 tilemap, 16-bit LE
@@ -131,6 +132,16 @@ def main():
         for dx, dy in ((0, 0), (0, 8), (8, 0), (8, 8)):
             sprite_tiles.append(crop(sheet, c * SPRITE_FRAME + dx, r * SPRITE_FRAME + dy, 8, 8))
 
+    # ---- title / menu riders: four 16x16 frames, then four 8x16 beam pieces
+    rsheet = load("title_sprites", 4 * SPRITE_FRAME + 4 * 8, SPRITE_FRAME, PALETTE_SPR_RGB)
+    rider_tiles = []
+    for f in range(4):
+        for dx, dy in ((0, 0), (0, 8), (8, 0), (8, 8)):
+            rider_tiles.append(crop(rsheet, f * SPRITE_FRAME + dx, dy, 8, 8))
+    for b in range(4):
+        for dy in (0, 8):
+            rider_tiles.append(crop(rsheet, 4 * SPRITE_FRAME + b * 8, dy, 8, 8))
+
     # ---- common background tiles
     font = tiles_of(load("font", 128, FONT_TILES // 16 * 8))
     hud = tiles_of(load("hud", HUD_TILES * 8, 8))
@@ -155,6 +166,7 @@ def main():
 
     outputs = {
         "gfx_sprite_tiles.bin": b"".join(encode_tile(t) for t in sprite_tiles),
+        "gfx_title_sprites.bin": b"".join(encode_tile(t) for t in rider_tiles),
         "gfx_common_tiles.bin": b"".join(encode_tile(t) for t in common),
         "gfx_title_map.bin": bytes(title_map),
         "gfx_bg_pal.bin": bytes(sms_colour_byte(c) for c in PALETTE_BG),
@@ -243,6 +255,13 @@ def write_header(sizes, data, class_tiles):
         t = i * 4
         L.append(f"    {{ {-ax}, {-ay}, {t}, {8 - ax}, {-ay}, {t + 2}, (signed char)METASPRITE_END }},")
     L.append("};")
+    L.append("")
+    L.append("// ---- Title / menu riders: load gfx_title_sprites_bin at sprite tile 0.")
+    L.append("// A rider is two 8x16 sprites (tile, tile + 2); a beam piece is one.")
+    L.append("#define RIDER_BLUE_TILE         0       // rides right; + 4 for the second frame")
+    L.append("#define RIDER_ORANGE_TILE       8       // rides left;  + 4 for the second frame")
+    L.append("#define BEAM_BLUE_TILE          16      // solid; + 2 for the fading end piece")
+    L.append("#define BEAM_ORANGE_TILE        20")
     L.append("")
     L.append("// ---- Arenas (see tools/arenas.py)")
     L.append("// Cell (cx, cy) is a 16x8 diamond at pixel (8u - 8, 4v) with")

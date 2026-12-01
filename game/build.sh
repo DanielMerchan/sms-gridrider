@@ -12,6 +12,7 @@ ROOT="$(cd "$HERE/.." && pwd)"
 
 python3 "$ROOT/tools/gen_art.py"
 python3 "$ROOT/tools/png2sms.py"
+python3 "$ROOT/tools/music.py"
 
 rm -rf "$HERE/build"
 mkdir -p "$HERE/build"

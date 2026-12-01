@@ -11,6 +11,7 @@
 #include "../lib/SMSlib.h"
 #include "build/banks.h"
 #include "../gfx_ids.h"
+#include "../music_data.h"
 
 #define WIN_SCORE      5        // versus: rounds to win the match
 #define START_LIVES    3        // campaign
@@ -119,6 +120,18 @@ static unsigned int Held;
 static unsigned int Seed;
 
 static unsigned char SfxTone, SfxNoise;             // remaining frames
+
+// ---- music player state (see music_frame)
+static const Song *Mus;
+static unsigned char MusSong;                       // 0xFF = nothing playing
+static const unsigned char *MusPtr[4];
+static unsigned char MusLen[4];                     // ticks left in the current note
+static unsigned char MusNote[3], MusAge[3];
+static unsigned char MusTick, DrumAtt;
+
+// ---- title / menu riders
+static int RiderX[2];
+static unsigned char RiderWait[2];
 static unsigned char AnimNeon, AnimGrid;            // palette animation steps
 
 // ----------------------------------------------------------------- misc ---
@@ -129,28 +142,119 @@ static unsigned char rnd(void) {
     return (unsigned char)Seed;
 }
 
-static void sfx_init(void) {
-    PSGPort = 0x9F; PSGPort = 0xBF; PSGPort = 0xDF; PSGPort = 0xFF;
+// ------------------------------------------------------- sound + music ---
+// SN76489: three tone channels and one noise channel, written directly.
+// Music uses tone 0 (lead), tone 1 (bass), tone 2 (third voice) and noise
+// (drums). Sound effects borrow tone 2 and the noise channel for a moment.
+static void psg_freq(unsigned char ch, unsigned int period) {
+    PSGPort = 0x80 | (ch << 5) | (period & 0x0F);
+    PSGPort = (period >> 4) & 0x3F;
 }
 
-static void sfx_blip(unsigned char period) {        // short tone on channel 0
-    PSGPort = 0x80 | (period & 0x0F);
-    PSGPort = period >> 4;
-    PSGPort = 0x90;
+static void psg_vol(unsigned char ch, unsigned char att) {      // 0 loud .. 15 off
+    PSGPort = 0x90 | (ch << 5) | att;
+}
+
+static void sfx_init(void) {
+    psg_vol(0, 15); psg_vol(1, 15); psg_vol(2, 15); psg_vol(3, 15);
+    MusSong = 0xFF;
+}
+
+static void sfx_blip(unsigned char period) {        // short tone
+    psg_freq(2, period);
+    psg_vol(2, 2);
     SfxTone = 6;
 }
 
 static void sfx_crash(void) {                       // white noise burst
     PSGPort = 0xE5;
-    PSGPort = 0xF0;
+    psg_vol(3, 0);
     SfxNoise = 45;
 }
 
 static void sfx_frame(void) {
-    if (SfxTone && --SfxTone == 0) PSGPort = 0x9F;
+    if (SfxTone && --SfxTone == 0) {
+        psg_vol(2, 15);
+        if (Mus && MusNote[2]) psg_freq(2, MusicPeriods[MusNote[2]]);   // hand back
+    }
     if (SfxNoise) {
         --SfxNoise;
-        PSGPort = 0xF0 | (15 - (SfxNoise / 3));     // fade out
+        psg_vol(3, 15 - (SfxNoise / 3));            // fade out
+    }
+}
+
+static void music_stop(void) {
+    Mus = 0;
+    MusSong = 0xFF;
+    psg_vol(0, 15);
+    psg_vol(1, 15);
+    if (!SfxTone) psg_vol(2, 15);
+    if (!SfxNoise) psg_vol(3, 15);
+}
+
+static void music_play(unsigned char song) {
+    unsigned char c;
+    if (song == MusSong) return;                    // already playing: keep going
+    music_stop();
+    Mus = &Songs[song];
+    MusSong = song;
+    MusTick = 0;
+    DrumAtt = 15;
+    for (c = 0; c < 4; c++) {
+        MusPtr[c] = Mus->track[c];
+        MusLen[c] = 0;
+        if (c < 3) MusNote[c] = 0;
+    }
+}
+
+// Call once per frame.
+static void music_frame(void) {
+    static const unsigned char baseAtt[3] = { 4, 3, 6 };
+    static const unsigned char decay[3] = { 2, 3, 3 };          // higher = slower
+    unsigned char c, code, att, alive = 0;
+    if (!Mus) return;
+
+    if (MusTick == 0) {
+        for (c = 0; c < 4; c++) {
+            if (!MusPtr[c]) continue;
+            if (MusLen[c] == 0) {                               // next note
+                code = *MusPtr[c];
+                if (code == 0xFF) {
+                    if (!Mus->loop) { MusPtr[c] = 0; if (c < 3) MusNote[c] = 0; continue; }
+                    MusPtr[c] = Mus->track[c];
+                    code = *MusPtr[c];
+                }
+                MusLen[c] = MusPtr[c][1];
+                MusPtr[c] += 2;
+                if (c < 3) {
+                    MusNote[c] = code;
+                    MusAge[c] = 0;
+                    if (code && !(c == 2 && SfxTone)) psg_freq(c, MusicPeriods[code]);
+                } else if (code && !SfxNoise) {
+                    PSGPort = code == 1 ? 0xE4 : 0xE5;          // hat / snare
+                    DrumAtt = code == 1 ? 8 : 4;
+                }
+            }
+            MusLen[c]--;
+            alive = 1;
+        }
+        if (!alive) { music_stop(); return; }
+    }
+    if (++MusTick == Mus->tempo) MusTick = 0;
+
+    for (c = 0; c < 3; c++) {                                   // plucked envelopes
+        if (c == 2 && SfxTone) continue;
+        att = 15;
+        if (MusNote[c]) {
+            att = baseAtt[c] + (MusAge[c] >> decay[c]);
+            if (att > 15) att = 15;
+            if (MusAge[c] < 250) MusAge[c]++;
+        }
+        psg_vol(c, att);
+    }
+    if (!SfxNoise) {
+        psg_vol(3, DrumAtt);
+        if (DrumAtt < 13) DrumAtt += 3; else DrumAtt = 15;
     }
 }
 
@@ -388,6 +492,7 @@ static void start_round(void) {
     draw_arena();
     draw_hud();
     print_at(13, MSG_ROW, "READY!");
+    music_play(SONG_GAME);
     SMS_displayOn();
     State = ST_READY;
     StateTimer = 70;
@@ -610,9 +715,55 @@ static void draw_cycles(void) {
 }
 
 // ---------------------------------------------------------------- menus ---
+#define RIDER_TOP_Y     4
+#define RIDER_BOTTOM_Y  172
+
+static void load_rider_sprites(void) {
+    SMS_mapROMBank(gfx_title_sprites_bin_bank);
+    SMS_loadTiles(gfx_title_sprites_bin, 0, gfx_title_sprites_bin_size);
+    RiderX[0] = -24;
+    RiderX[1] = 300;
+    RiderWait[0] = 20;
+    RiderWait[1] = 70;
+}
+
+static void rider_sprite(int x, unsigned char y, unsigned char tile) {
+    if (x >= 0 && x <= 248) SMS_addSprite((unsigned char)x, y, tile);
+}
+
+// Two light cycles streak across the top and bottom of the title and menu,
+// each dragging a beam of light. 7 sprites per row, under the limit of 8.
+static void draw_riders(void) {
+    unsigned char k, f = ((Frame >> 2) & 1) << 2;
+    int x;
+    if (RiderWait[0]) RiderWait[0]--;
+    else {
+        RiderX[0] += 3;
+        if (RiderX[0] > 256 + 48) { RiderX[0] = -24; RiderWait[0] = 30 + (rnd() & 63); }
+    }
+    x = RiderX[0];
+    rider_sprite(x, RIDER_TOP_Y, RIDER_BLUE_TILE + f);
+    rider_sprite(x + 8, RIDER_TOP_Y, RIDER_BLUE_TILE + f + 2);
+    for (k = 1; k <= 5; k++)
+        rider_sprite(x - (k << 3), RIDER_TOP_Y, k < 5 ? BEAM_BLUE_TILE : BEAM_BLUE_TILE + 2);
+
+    if (RiderWait[1]) RiderWait[1]--;
+    else {
+        RiderX[1] -= 2;
+        if (RiderX[1] < -64) { RiderX[1] = 264; RiderWait[1] = 30 + (rnd() & 63); }
+    }
+    x = RiderX[1];
+    rider_sprite(x, RIDER_BOTTOM_Y, RIDER_ORANGE_TILE + f);
+    rider_sprite(x + 8, RIDER_BOTTOM_Y, RIDER_ORANGE_TILE + f + 2);
+    for (k = 1; k <= 5; k++)
+        rider_sprite(x + 8 + (k << 3), RIDER_BOTTOM_Y, k < 5 ? BEAM_ORANGE_TILE : BEAM_ORANGE_TILE + 2);
+}
+
 static void show_title(void) {
     SMS_displayOff();
     hide_sprites();
+    load_rider_sprites();
+    music_play(SONG_TITLE);
     SMS_mapROMBank(gfx_title_tiles_a_bin_bank);
     SMS_loadTiles(gfx_title_tiles_a_bin, GFX_SET_A_TILE, gfx_title_tiles_a_bin_size);
 #if GFX_TITLE_HAS_B
@@ -668,10 +819,11 @@ static void show_menu(void) {
     SMS_displayOff();
     hide_sprites();
     clear_screen();
+    load_rider_sprites();
+    music_play(SONG_TITLE);
     print_at(11, 3, "GRIDRIDER");
     for (r = 0; r < MENU_ROWS; r++) draw_menu_row(r);
-    print_at(3, 20, "PAD: CHOOSE");
-    print_at(3, 21, "BUTTON 1: START");
+    print_at(1, 19, "PAD: CHOOSE    BUTTON 1: START");
     SMS_displayOn();
     State = ST_MENU;
 }
@@ -714,12 +866,14 @@ static void update_menu(void) {
     }
 }
 
-static void match_over(const char *msg) {
+static void match_over(const char *msg, unsigned char won) {
     unsigned char len = 0;
     while (msg[len]) len++;
     hide_sprites();
     draw_hud();
     print_at((32 - len) >> 1, MSG_ROW, msg);
+    music_stop();
+    music_play(won ? SONG_WIN : SONG_OVER);
     State = ST_OVER;
     StateTimer = 150;
 }
@@ -729,15 +883,15 @@ static void end_round(void) {
         // The survivor scores; a double crash is a draw.
         if (CycAlive[0]) Score[0]++;
         if (CycAlive[1]) Score[1]++;
-        if (Score[0] >= WIN_SCORE)      match_over("P1 WINS! - PRESS 1");
-        else if (Score[1] >= WIN_SCORE) match_over("P2 WINS! - PRESS 1");
+        if (Score[0] >= WIN_SCORE)      match_over("P1 WINS! - PRESS 1", 1);
+        else if (Score[1] >= WIN_SCORE) match_over("P2 WINS! - PRESS 1", 1);
         else start_round();
         return;
     }
     if (CycAlive[0]) {
         if (++Level_ == LEVEL_COUNT) {
             Level_--;
-            match_over("ALL LEVELS CLEAR! - PRESS 1");
+            match_over("ALL LEVELS CLEAR! - PRESS 1", 1);
         } else {
             start_round();
         }
@@ -745,7 +899,7 @@ static void end_round(void) {
 #ifndef AUTOTEST
         Lives--;
 #endif
-        if (Lives == 0) match_over("GAME OVER - PRESS 1");
+        if (Lives == 0) match_over("GAME OVER - PRESS 1", 0);
         else start_round();
     }
 }
@@ -777,6 +931,7 @@ void main(void) {
         SMS_initSprites();
         animate_palette();
         sfx_frame();
+        music_frame();
         Keys = SMS_getKeysPressed();
         Held = SMS_getKeysHeld();
         Frame++;
@@ -784,11 +939,20 @@ void main(void) {
         switch (State) {
         case ST_TITLE:
             Seed += Frame | 1;                       // time-to-press seeds the RNG
+            if ((Frame & 31) == 0) {                 // blink "PRESS BUTTON 1"
+                if (Frame & 32) clear_row(19);
+                else {
+                    SMS_mapROMBank(gfx_title_map_bin_bank);
+                    SMS_loadTileMap(0, 19, gfx_title_map_bin + 19 * 64, 64);
+                }
+            }
+            draw_riders();
             if (Keys & (PORT_A_KEY_1 | PORT_A_KEY_2)) show_menu();
             break;
 
         case ST_MENU:
             Seed += Frame | 1;
+            draw_riders();
             update_menu();
             break;
 
@@ -805,6 +969,8 @@ void main(void) {
             read_inputs();
             update_cycles();
             if (round_decided()) {
+                music_stop();
+                music_play((OptVersus || CycAlive[0]) ? SONG_CLEAR : SONG_FAIL);
                 State = ST_CRASH;
                 StateTimer = 64;                     // explosion + short pause
             }
