@@ -29,6 +29,11 @@ PALETTE = [
     (3, 0, 0),  # 15 red
 ]
 PALETTE_RGB = [(r * 85, g * 85, b * 85) for r, g, b in PALETTE]
+# The background palette is the same except index 15: sprites keep red for
+# the crash, the background uses a slate blue for the shaded wall faces.
+BG_WALL_SHADE = 15
+PALETTE_BG = PALETTE[:15] + [(1, 1, 2)]
+PALETTE_BG_RGB = [(r * 85, g * 85, b * 85) for r, g, b in PALETTE_BG]
 
 
 def sms_colour_byte(rgb):
@@ -42,15 +47,23 @@ def sms_colour_byte(rgb):
 # --------------------------------------------------------------------------
 GAME_TITLE = "GRIDRIDER"  # working title; change here and rebuild
 
-FONT_CHARS = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-!?/'"
+FONT_CHARS = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-!?/'><"
 FONT_TILES = 48  # padded
 
 # Sprite sheet: 16x16 frames, 8 per row.
+# Rows 0..7 are cycle sets: row = colour * CYCLE_TYPES + type, colour 0 is
+# player 1 (blue), colour 1 is player 2 / CPU (orange); the 8 frames in a row
+# are anim_frame * 4 + heading. Row 8 holds the 4 crash frames.
+# Only two cycle sets are in VRAM at a time (loaded per match).
 SPRITE_FRAME = 16
 SHEET_COLS = 8
-# frame index = base + anim_frame * 4 + heading
-FRAME_PLAYER = 0   # 8 frames
-FRAME_RIVAL = 8    # 8 frames
+CYCLE_TYPES = 4
+CYCLE_SETS = 2 * CYCLE_TYPES
+CYCLE_TYPE_NAMES = ["STRIKER", "SPRINTER", "PHANTOM", "PULSER"]
+SHEET_ROWS = CYCLE_SETS + 1
+# VRAM frame slots: frame index = base + anim_frame * 4 + heading
+FRAME_PLAYER = 0   # 8 frames, whichever set player 1 picked
+FRAME_RIVAL = 8    # 8 frames, whichever set player 2 / CPU picked
 FRAME_CRASH = 16   # 4 frames
 SPRITE_FRAMES = 20
 HEADINGS = ["SE", "SW", "NW", "NE"]  # +cx, +cy, -cx, -cy
@@ -58,17 +71,7 @@ HEADINGS = ["SE", "SW", "NW", "NE"]  # +cx, +cy, -cx, -cy
 SPRITE_ANCHOR = (8, 10)
 
 # Floor cell states; a floor tile index is A*16 + B*4 + C (see gfx_ids.h).
-CELL_VOID, CELL_FLOOR, CELL_PLAYER, CELL_RIVAL, CELL_WALL = range(5)
-FLOOR_STATES = 5
-FLOOR_TILES = 128  # slots in floor.png: index A*25 + B*5 + C, 125 used
-
-
-def floor_combo_valid(a, b, c):
-    """The three cells in a tile touch each other. Arenas are always ringed by
-    wall, so void never touches floor or trail; those tiles are not stored."""
-    cells = (a, b, c)
-    return not (CELL_VOID in cells and
-                any(s in cells for s in (CELL_FLOOR, CELL_PLAYER, CELL_RIVAL)))
+CELL_VOID, CELL_FLOOR, CELL_PLAYER, CELL_RIVAL = range(4)
 HUD_TILES = 3  # corner, horizontal edge, vertical edge (others by flipping)
 
 # Half-width of each row of a 16x8 iso diamond that tessellates on an 8x8 grid.

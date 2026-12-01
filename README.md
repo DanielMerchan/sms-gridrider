@@ -1,0 +1,149 @@
+# GRIDRIDER
+
+An isometric trail game for the **Sega Master System**, written in C with
+[devkitSMS](https://github.com/sverx/devkitSMS) and SDCC.
+
+Cycles race over a walled grid and each one leaves a trail behind it. Touch a
+wall, a pit, a trail or another cycle and you crash. Outlast everyone else.
+
+![Fortress arena](resources/gen/arena_fortress.png)
+
+## Game modes
+
+| Mode | Players | What happens |
+|------|---------|--------------|
+| **Campaign** | 1 | 8 levels. Each level sets the arena and the CPU cycles you face (1 to 3 of them, of different types). You pick your own cycle. 3 lives; crash and you replay the level. |
+| **2P Versus** | 2 | Both players pick a cycle and an arena. The survivor of each round scores; first to 5 wins. A double crash is a draw. |
+
+### Cycle types
+
+| Cycle | Speed | Trail |
+|-------|-------|-------|
+| STRIKER | normal | solid |
+| SPRINTER | fast | solid |
+| PHANTOM | a little faster than normal | fades: only the last 20 cells stay |
+| PULSER | a little faster than normal | dashed: every third cell is left open |
+
+### Campaign levels
+
+| # | Arena | CPU cycles |
+|---|-------|------------|
+| 1 | Open | Striker |
+| 2 | Pillars | Sprinter |
+| 3 | Pits | Striker, Striker |
+| 4 | Cross | Phantom, Striker |
+| 5 | Gates | Pulser, Pulser |
+| 6 | Bridges | Sprinter, Phantom |
+| 7 | Fortress | Striker, Pulser, Phantom |
+| 8 | Open | Sprinter, Sprinter, Sprinter |
+
+Levels are a table at the top of `game/main.c` (`Levels[]`), so they are easy
+to reorder or extend.
+
+## Controls
+
+| Input | In the menu | In the game |
+|-------|-------------|-------------|
+| D-pad up / down | move between rows | steer (see below) |
+| D-pad left / right | change the value | steer (see below) |
+| Button 1 | start | turn left, relative to the cycle |
+| Button 2 | start | turn right, relative to the cycle |
+
+The grid is drawn at 45 degrees, so the D-pad steers along the diagonals:
+**Up** = up-right, **Right** = down-right, **Down** = down-left, **Left** =
+up-left. You cannot reverse into your own trail. A turn pressed in the first
+half of a cell applies at once; later than that it applies at the next cell.
+
+Player 1 uses controller 1, player 2 uses controller 2. In Emulicious the keys
+are set under *Options > Input*.
+
+## Building
+
+You need:
+
+- **SDCC 4.x** (`sdcc` on the `PATH`)
+- **devkitSMS**: `assets2banks` and `makesms` on the `PATH`, and `SMSlib.lib`
+  where SDCC looks for z80 libraries. `crt0_sms.rel` and the headers are
+  already in `lib/`.
+- **Python 3** (standard library only) for the art tools
+- **Java** to run the bundled Emulicious emulator
+
+```sh
+./game/build.sh        # regenerates the art, builds game/gridrider.sms
+./game/build.sh run    # same, then opens it in Emulicious
+```
+
+The linker prints "Conflicting sdcc options" warnings because `SMSlib.lib` was
+built with an older SDCC; the script filters them out and checks that the ROM
+was produced.
+
+Test builds:
+
+```sh
+AUTOTEST=6 ./game/build.sh run     # self-playing campaign from level 7 (index is 0-based)
+AUTOTEST=menu ./game/build.sh run  # boot straight into the menu
+```
+
+## Project layout
+
+```
+game/           the game: main.c and build.sh (output: game/gridrider.sms)
+tools/          art pipeline (Python)
+  sms.py          palette, shared constants, PNG reader/writer
+  gen_art.py      draws sprites, font, HUD and title as PNGs in resources/gen/
+  arenas.py       arena layouts and the 3D scenery renderer
+  png2sms.py      converts everything to assets/*.bin and writes gfx_ids.h
+assets/         generated binaries, packed into ROM banks by assets2banks
+resources/gen/  generated PNGs and previews (contact_sheet.png, arena_*.png)
+gfx_ids.h       generated: tile ids, metasprites, arena tables
+lib/            devkitSMS headers and crt0
+emulicious/     bundled emulator
+*.h, main.c     an earlier engine skeleton in the project root (work in
+                progress, does not build yet; the playable game is game/)
+```
+
+## Art pipeline
+
+All art is original and drawn procedurally by `tools/gen_art.py` and
+`tools/arenas.py`. To hand-edit an image, copy it from `resources/gen/` to
+`resources/manual/` and edit it there: `png2sms.py` prefers the manual copy.
+Images must use the 16 colours in `tools/sms.py`.
+
+To add an arena, add an entry to `ARENAS` in `tools/arenas.py` (raised blocks
+and pits are rectangles of cells) and rebuild. The tool checks that every
+start position has a clear runway and that the tile set still fits in VRAM.
+
+## How the 3D arenas work
+
+The Master System has one background layer of 8x8 tiles and 448 usable tiles,
+so walls with real height cannot be composed at run time. Instead:
+
+- `arenas.py` renders each arena's static scenery (walls, pylons, blocks,
+  pits, the slab under the near edges) as raised prisms, back to front.
+- Every 8x8 screen tile is then described as a **class**: its fixed scenery
+  pixels plus the pixels of up to three floor cells that show through.
+- A floor cell is floor, player-1 trail or CPU / player-2 trail, so a class
+  with *k* live cells needs 3^k tiles. Classes and tiles are deduplicated
+  across all arenas (currently 91 classes, 282 tiles of 317 available).
+- At run time the game redraws the 2 or 4 tiles a cell touches by looking up
+  `class -> tile` for the current cell states (`ArenaClassInfo`,
+  `ArenaClassTiles` in `gfx_ids.h`).
+
+Title and arena tile sets share the same VRAM slots and are loaded when their
+screen is shown. Only the cycle sprites in use are loaded for each level.
+
+## Limits and known gaps
+
+- Sound is a few PSG beeps and a crash noise; there is no music.
+- With three or four cycles on screen the cycles lose their two-frame
+  animation, because VRAM only has room for one frame each.
+- Cycles are always drawn in front of walls and blocks, even when they are
+  behind one.
+- A crashed CPU cycle's trail stays on the grid.
+- Wall heights are tuned to the tile budget: taller blocks or near walls
+  overlap more floor cells and overflow VRAM.
+
+## Credits
+
+- [devkitSMS / SMSlib](https://github.com/sverx/devkitSMS) by sverx
+- [Emulicious](https://emulicious.net/) by Calindro
