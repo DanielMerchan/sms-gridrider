@@ -118,6 +118,7 @@ static unsigned int Held;
 static unsigned int Seed;
 
 static unsigned char SfxTone, SfxNoise;             // remaining frames
+static unsigned char AnimNeon, AnimGrid;            // palette animation steps
 
 // ----------------------------------------------------------------- misc ---
 static unsigned char rnd(void) {
@@ -149,6 +150,21 @@ static void sfx_frame(void) {
     if (SfxNoise) {
         --SfxNoise;
         PSGPort = 0xF0 | (15 - (SfxNoise / 3));     // fade out
+    }
+}
+
+// Colour effects for free: rewrite a few palette entries during VBlank.
+// Neon strips and pylon bands cycle, the floor grid breathes, and the cycles'
+// lights flicker. Call right after SMS_waitForVBlank().
+static void animate_palette(void) {
+    if ((Frame & 7) == 0) {
+        if (++AnimNeon == GFX_NEON_STEPS) AnimNeon = 0;
+        SMS_setBGPaletteColor(GFX_NEON_INDEX, GfxNeonCycle[AnimNeon]);
+        SMS_setSpritePaletteColor(GFX_GLOW_INDEX, GfxGlowCycle[AnimNeon % GFX_GLOW_STEPS]);
+    }
+    if ((Frame & 15) == 8) {
+        if (++AnimGrid == GFX_GRID_STEPS) AnimGrid = 0;
+        SMS_setBGPaletteColor(GFX_GRID_INDEX, GfxGridCycle[AnimGrid]);
     }
 }
 
@@ -715,6 +731,7 @@ void main(void) {
         SMS_waitForVBlank();
         UNSAFE_SMS_copySpritestoSAT();
         SMS_initSprites();
+        animate_palette();
         sfx_frame();
         Keys = SMS_getKeysPressed();
         Held = SMS_getKeysHeld();

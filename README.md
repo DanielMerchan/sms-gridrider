@@ -6,7 +6,13 @@ An isometric trail game for the **Sega Master System**, written in C with
 Cycles race over a walled grid and each one leaves a trail behind it. Touch a
 wall, a pit, a trail or another cycle and you crash. Outlast everyone else.
 
-![Fortress arena](resources/gen/arena_fortress.png)
+![Level 7: Fortress, three CPU cycles](resources/screenshot.png)
+
+![Title screen](resources/title.png)
+
+*Pictures composed by `tools/screenshot.py` from the game's own tiles,
+sprites, font and palettes; the scene is laid out by hand, it is not an
+emulator capture.*
 
 ## Game modes
 
@@ -93,6 +99,7 @@ tools/          art pipeline (Python)
   gen_art.py      draws sprites, font, HUD and title as PNGs in resources/gen/
   arenas.py       arena layouts and the 3D scenery renderer
   png2sms.py      converts everything to assets/*.bin and writes gfx_ids.h
+  screenshot.py   composes the README pictures in resources/
 assets/         generated binaries, packed into ROM banks by assets2banks
 resources/gen/  generated PNGs and previews (contact_sheet.png, arena_*.png)
 gfx_ids.h       generated: tile ids, metasprites, arena tables
@@ -107,7 +114,11 @@ emulicious/     bundled emulator
 All art is original and drawn procedurally by `tools/gen_art.py` and
 `tools/arenas.py`. To hand-edit an image, copy it from `resources/gen/` to
 `resources/manual/` and edit it there: `png2sms.py` prefers the manual copy.
-Images must use the 16 colours in `tools/sms.py`.
+Images must use the palettes in `tools/sms.py`: 16 colours for the
+background (font, HUD, title, arenas) and a separate 16 for sprites.
+
+The cycles are small voxel models rasterised with a depth buffer at 4x
+resolution and reduced to 16x16 pixels, one set per cycle type and colour.
 
 To add an arena, add an entry to `ARENAS` in `tools/arenas.py` (raised blocks
 and pits are rectangles of cells) and rebuild. The tool checks that every
@@ -124,10 +135,17 @@ so walls with real height cannot be composed at run time. Instead:
   pixels plus the pixels of up to three floor cells that show through.
 - A floor cell is floor, player-1 trail or CPU / player-2 trail, so a class
   with *k* live cells needs 3^k tiles. Classes and tiles are deduplicated
-  across all arenas (currently 91 classes, 282 tiles of 317 available).
+  across all arenas (currently 100 classes, 288 tiles of 317 available).
 - At run time the game redraws the 2 or 4 tiles a cell touches by looking up
   `class -> tile` for the current cell states (`ArenaClassInfo`,
   `ArenaClassTiles` in `gfx_ids.h`).
+
+### Colour effects
+
+Three palette entries are rewritten during VBlank (`animate_palette()` in
+`game/main.c`, tables generated from `tools/sms.py`): the neon strips on the
+walls and pylons cycle through magenta and cyan, the floor grid breathes, and
+the cycles' lights flicker. It costs no tiles and almost no CPU time.
 
 Title and arena tile sets share the same VRAM slots and are loaded when their
 screen is shown. Only the cycle sprites in use are loaded for each level.

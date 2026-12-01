@@ -6,34 +6,55 @@ import struct
 import zlib
 
 # --------------------------------------------------------------------------
-# Palette: 16 colours, each channel 0..3 (SMS has 2 bits per channel).
-# The same palette is loaded for background and sprites.
-# Index 0 is transparent for sprites.
+# Palettes: 16 colours each, channels 0..3 (SMS has 2 bits per channel).
+# Background and sprites have separate palettes.
 # --------------------------------------------------------------------------
-PALETTE = [
-    (0, 0, 0),  # 0  black / sprite transparent
-    (0, 0, 1),  # 1  floor navy, sprite outline
-    (0, 1, 2),  # 2  grid line
+PALETTE = [      # background: font, hud, title, arenas
+    (0, 0, 0),  # 0  black
+    (0, 0, 1),  # 1  floor navy
+    (0, 1, 2),  # 2  grid line            (pulses at run time)
     (0, 2, 2),  # 3  cyan dim
     (0, 3, 3),  # 4  cyan bright
     (3, 3, 3),  # 5  white
-    (0, 0, 2),  # 6  player dark
-    (0, 1, 3),  # 7  player mid
-    (1, 2, 3),  # 8  player light
-    (2, 1, 0),  # 9  rival dark
-    (3, 2, 0),  # 10 rival mid
-    (3, 3, 1),  # 11 rival light
-    (3, 0, 2),  # 12 magenta accent
+    (0, 0, 2),  # 6  player-1 trail dark
+    (0, 1, 3),  # 7  player-1 trail mid
+    (1, 2, 3),  # 8  player-1 trail light
+    (2, 1, 0),  # 9  player-2 / CPU trail dark
+    (3, 2, 0),  # 10 player-2 / CPU trail mid
+    (3, 3, 1),  # 11 player-2 / CPU trail light
+    (3, 0, 2),  # 12 neon accent          (cycles at run time)
     (1, 1, 1),  # 13 grey dark
     (2, 2, 2),  # 14 grey light
-    (3, 0, 0),  # 15 red
+    (1, 1, 2),  # 15 slate: shaded wall faces
 ]
 PALETTE_RGB = [(r * 85, g * 85, b * 85) for r, g, b in PALETTE]
-# The background palette is the same except index 15: sprites keep red for
-# the crash, the background uses a slate blue for the shaded wall faces.
-BG_WALL_SHADE = 15
-PALETTE_BG = PALETTE[:15] + [(1, 1, 2)]
-PALETTE_BG_RGB = [(r * 85, g * 85, b * 85) for r, g, b in PALETTE_BG]
+PALETTE_BG, PALETTE_BG_RGB = PALETTE, PALETTE_RGB
+BG_GRID, BG_NEON, BG_WALL_SHADE = 2, 12, 15
+# Run-time colour animation (see game/main.c): one entry per step.
+NEON_CYCLE = [(3, 0, 2), (3, 1, 3), (3, 2, 3), (2, 3, 3), (0, 3, 3), (2, 3, 3), (3, 2, 3), (3, 1, 3)]
+GRID_CYCLE = [(0, 1, 2), (0, 1, 2), (0, 1, 3), (0, 2, 3), (0, 1, 3), (0, 1, 2)]
+
+PALETTE_SPR = [  # sprites: index 0 is transparent
+    (0, 0, 0),  # 0  transparent
+    (0, 0, 0),  # 1  outline black
+    (0, 0, 2),  # 2  blue dark
+    (0, 1, 3),  # 3  blue
+    (1, 2, 3),  # 4  blue light
+    (2, 3, 3),  # 5  blue highlight
+    (2, 1, 0),  # 6  orange dark
+    (3, 2, 0),  # 7  orange
+    (3, 3, 1),  # 8  orange light
+    (3, 3, 2),  # 9  orange highlight
+    (1, 1, 1),  # 10 tyre
+    (2, 2, 2),  # 11 metal
+    (3, 3, 3),  # 12 white
+    (0, 3, 3),  # 13 glow                 (flickers at run time)
+    (3, 3, 0),  # 14 yellow
+    (3, 0, 0),  # 15 red
+]
+PALETTE_SPR_RGB = [(r * 85, g * 85, b * 85) for r, g, b in PALETTE_SPR]
+SPR_GLOW = 13
+GLOW_CYCLE = [(0, 3, 3), (2, 3, 3), (3, 3, 3), (2, 3, 3)]
 
 
 def sms_colour_byte(rgb):
@@ -86,15 +107,18 @@ def _chunk(tag, data):
             struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
 
 
-def write_indexed_png(path, pixels):
-    """pixels: list of rows of palette indices (0..15)."""
+def write_indexed_png(path, pixels, palette_rgb=None, transparent0=False):
+    """pixels: list of rows of palette indices (0..15). With transparent0,
+    index 0 is written as fully transparent (used for the sprite sheet)."""
     h, w = len(pixels), len(pixels[0])
     raw = b"".join(b"\x00" + bytes(row) for row in pixels)
-    plte = b"".join(bytes(c) for c in PALETTE_RGB)
+    plte = b"".join(bytes(c) for c in (palette_rgb or PALETTE_RGB))
     with open(path, "wb") as f:
         f.write(b"\x89PNG\r\n\x1a\n")
         f.write(_chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 3, 0, 0, 0)))
         f.write(_chunk(b"PLTE", plte))
+        if transparent0:
+            f.write(_chunk(b"tRNS", b"\x00"))
         f.write(_chunk(b"IDAT", zlib.compress(raw, 9)))
         f.write(_chunk(b"IEND", b""))
 
@@ -190,7 +214,7 @@ def read_png_rgba(path):
     return rows
 
 
-def read_png_indexed(path):
+def read_png_indexed(path, palette_rgb=None):
     """Read any PNG and map each pixel to the nearest PALETTE index.
 
     Transparent pixels become index 0. Returns (rows, exact) where exact is
@@ -207,8 +231,10 @@ def read_png_indexed(path):
                     cache[px] = (0, True)
                 else:
                     dists = [(r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2
-                             for pr, pg, pb in PALETTE_RGB]
-                    best = min(range(16), key=dists.__getitem__)
+                             for pr, pg, pb in (palette_rgb or PALETTE_RGB)]
+                    # Opaque pixels never map to index 0 when another entry
+                    # has the same colour (the sprite palette has two blacks).
+                    best = min(range(16), key=lambda i: (dists[i], i == 0))
                     cache[px] = (best, dists[best] == 0)
             idx, ok = cache[px]
             exact = exact and ok

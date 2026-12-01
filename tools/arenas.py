@@ -18,7 +18,7 @@ Run directly to write preview images to resources/gen/arena_<name>.png.
 """
 import os
 
-from sms import DIAMOND_HW, PALETTE_BG_RGB, BG_WALL_SHADE, write_rgb_png
+from sms import BG_NEON, BG_WALL_SHADE, DIAMOND_HW, PALETTE_BG_RGB, write_rgb_png
 
 N = 16                 # cells per side, ring included
 U0, V0 = 16, 10        # screen position of cell (0, 0); U0 + V0 must be even
@@ -77,6 +77,8 @@ def cell_image(state):
     if state != FLOOR:
         for x in range(6, 10):
             img[3][x] = 5
+    else:
+        img[0][7] = img[0][8] = 3       # glowing node where grid lines cross
     return img
 
 
@@ -150,14 +152,31 @@ def render_static(grid):
             if COL[x] is None or not 0 <= px < 256:
                 continue
             ylo, yhi = COL[x]
+            total = h + drop
             for y in range(yhi - h + 1, yhi + drop + 1):          # side faces
-                col = C_LEFT if x < 8 else C_RIGHT
+                rel = y - (yhi - h + 1)
+                lit = x < 8
+                col = C_LEFT if lit else C_RIGHT
+                if total >= 6:
+                    if x in (1, 14):
+                        col = C_RIGHT if lit else C_BASE          # panel seam
+                    elif rel >= total - 2 and (px + y) % 2:
+                        col = C_RIGHT if lit else C_BASE          # darker foot
+                    if top == C_PYLON_TOP and rel in (2, 6, 10) and rel < total - 2:
+                        col = BG_NEON                             # pylon bands
+                    elif h == H_FAR and rel == 2:
+                        col = BG_NEON                             # neon strip
                 if y == yhi + drop and not ring:
                     col = C_BASE                                  # contact line
                 if 0 <= by + y < 192:
                     img[by + y][px] = col
             for y in range(ylo - h, yhi - h + 1):                 # top face
                 col = edge if y == ylo - h else top
+                yd = y + h
+                if top == C_TOP and 7 <= x <= 8 and yd in (3, 4):
+                    col = C_LEFT                                  # rivet
+                elif top == C_BLOCK_TOP and 5 <= x <= 10 and yd in (3, 4):
+                    col = C_BLOCK_EDGE                            # light panel
                 if 0 <= by + y < 192:
                     img[by + y][px] = col
         if top == C_PYLON_TOP:                                    # glowing core
@@ -190,6 +209,30 @@ def pixel_source(tx, px, py):
     if 7 - px < DIAMOND_HW[py]:
         return 0, px, py
     return (1, 8 + px, py + 4) if py < 4 else (2, 8 + px, py - 4)
+
+
+# Sparse star tiles for the empty space around the arena: (x, y, colour)
+STARS = [
+    [(2, 5, 14)],
+    [(5, 2, 13), (1, 6, 13)],
+    [(4, 4, 5), (3, 4, 13), (5, 4, 13), (4, 3, 13), (4, 5, 13)],
+    [(6, 1, BG_NEON)],
+]
+
+
+def star_template(tx, ty, seed):
+    """A star tile for some of the tiles that are entirely outside the grid."""
+    for u, v in tile_cells(tx, ty):
+        cx, cy = cell_of(u, v)
+        if -1 <= cx <= N and -1 <= cy <= N:
+            return None
+    h = (tx * 73 + ty * 151 + seed * 37) % 23
+    if h >= len(STARS):
+        return None
+    flat = [0] * 64
+    for x, y, c in STARS[h]:
+        flat[y * 8 + x] = c
+    return tuple(flat)
 
 
 def tile_template(grid, static, tx, ty):
@@ -234,6 +277,8 @@ def build():
         for ty in range(ROW_TOP, ROW_TOP + ROWS):
             for tx in range(32):
                 tpl = tile_template(grid, static, tx, ty)
+                if not any(tpl):
+                    tpl = star_template(tx, ty, len(arenas)) or tpl
                 if tpl not in class_ids:
                     live = sorted({e[0] for e in tpl if not isinstance(e, int)})
                     mult, m = [0, 0, 0], 1
