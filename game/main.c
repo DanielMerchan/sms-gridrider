@@ -803,25 +803,23 @@ static void start_match(void) {
 
 // Steering for a human. Every arrow is one fixed direction on the screen:
 // the grid is drawn at 45 degrees, so the pad is read turned an eighth
-// clockwise.
-//      LEFT = up-left (NW)       UP = up-right (NE)
-//      DOWN = down-left (SW)     RIGHT = down-right (SE)
-// A cycle cannot reverse, so the arrow opposite to its heading would be dead.
-// Instead it takes the turn on that arrow's side of the screen (riding
-// up-left, RIGHT turns up-right), which is always a turn to the cycle's right.
-// So every arrow but the one for the current heading turns the cycle.
-// Buttons turn left/right relative to the cycle, or side-jump on a cycle
-// that can. Cycle 0 reads controller 1, cycle 1 reads controller 2.
+// anticlockwise. A cycle riding away from the viewer to the left is going
+// "up", one coming towards the viewer to the right is going "down".
+//      UP = up-left (NW)         RIGHT = up-right (NE)
+//      LEFT = down-left (SW)     DOWN = down-right (SE)
+// The arrow for the current heading changes nothing and the opposite one is
+// refused (no U-turns). Buttons turn left/right relative to the cycle, or
+// side-jump on a cycle that can.
+// Cycle 0 reads controller 1, cycle 1 reads controller 2.
 static void read_input(unsigned char i) {
     unsigned char d = CycDir[i];
     unsigned char want = CycWant[i];
     unsigned char nx, ny;
     unsigned char k = (unsigned char)(i ? (Keys >> 6) : Keys) & 0x3F;
-    if (k & PORT_A_KEY_RIGHT)      want = 0;
-    else if (k & PORT_A_KEY_DOWN)  want = 1;
-    else if (k & PORT_A_KEY_LEFT)  want = 2;
-    else if (k & PORT_A_KEY_UP)    want = 3;
-    if ((k & 0x0F) && want == ((d + 2) & 3)) want = (d + 1) & 3;
+    if (k & PORT_A_KEY_DOWN)       want = 0;
+    else if (k & PORT_A_KEY_LEFT)  want = 1;
+    else if (k & PORT_A_KEY_UP)    want = 2;
+    else if (k & PORT_A_KEY_RIGHT) want = 3;
     if (k & (PORT_A_KEY_1 | PORT_A_KEY_2)) {
         if (CycleTypes[CycType[i]].jump) {          // shifter: buttons side-jump
             CycJump[i] = (k & PORT_A_KEY_1) ? 1 : 2;
@@ -1191,11 +1189,11 @@ static void show_menu(void) {
     // How the pad steers: each arrow sits at the end of the diagonal it rides
     // along. The font has no backslash; it is the slash, mirrored.
     print_at(3, 16, "STEER");
-    print_at(11, 16, "LEFT");
-    print_at(18, 16, "/ UP");
+    print_at(13, 16, "UP");
+    print_at(18, 16, "/ RIGHT");
     print_at(17, 17, "X");
-    print_at(11, 18, "DOWN /");
-    print_at(20, 18, "RIGHT");
+    print_at(11, 18, "LEFT /");
+    print_at(20, 18, "DOWN");
     TextAttr = TILE_FLIPPED_X;
     print_at(16, 16, "/");
     print_at(18, 18, "/");
