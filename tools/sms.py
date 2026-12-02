@@ -30,7 +30,7 @@ PALETTE = [      # background: font, hud, title, arenas
 PALETTE_RGB = [(r * 85, g * 85, b * 85) for r, g, b in PALETTE]
 PALETTE_BG, PALETTE_BG_RGB = PALETTE, PALETTE_RGB
 BG_GRID, BG_NEON, BG_WALL_SHADE = 2, 12, 15
-# Run-time colour animation (see game/main.c): one entry per step.
+# Run-time colour animation (see game/screen.c): one entry per step.
 NEON_CYCLE = [(3, 0, 2), (3, 1, 3), (3, 2, 3), (2, 3, 3), (0, 3, 3), (2, 3, 3), (3, 2, 3), (3, 1, 3)]
 GRID_CYCLE = [(0, 1, 2), (0, 1, 2), (0, 1, 3), (0, 2, 3), (0, 1, 3), (0, 1, 2)]
 

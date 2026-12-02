@@ -55,7 +55,7 @@ when the game ends, and are taken away during play.
 | 8 | Open | Sprinter, Phantom, Shifter |
 
 The campaign uses the big version of each arena. Levels are a table at the
-top of `game/main.c` (`Levels[]`), so they are easy to reorder or extend.
+top of `game/common.h` (`Levels[]`), so they are easy to reorder or extend.
 
 ## Controls
 
@@ -123,7 +123,15 @@ AUTOTEST=menu3 ./game/build.sh run # the same, in versus with row 3 chosen
 ## Project layout
 
 ```
-game/           the game: main.c and build.sh (output: game/gridrider.sms)
+game/           the game and build.sh (output: game/gridrider.sms)
+  main.c          includes the parts below and holds the main loop
+  common.h        constants, types, tables and all game state
+  sound.c         PSG sound effects and the music player
+  screen.c        palette animation and text
+  arena.c         trail painting and cycle positions
+  scroll.c        tilemap streaming, camera, HUD
+  cycles.c        rounds, steering, CPU cycles, movement, cycle sprites
+  menus.c         title, menu, end of round / match
 tools/          art pipeline (Python)
   sms.py          palette, shared constants, PNG reader/writer
   gen_art.py      draws sprites, font, HUD and title as PNGs in resources/gen/
@@ -173,7 +181,7 @@ so walls with real height cannot be composed at run time. Instead:
   their own tile set, since only one size is on screen at a time (currently
   313 and 305 tiles of 315 available).
 - At run time the game keeps, for every tile of the arena, its index into
-  the table of tile pictures (`World[]` in `game/main.c`, `ArenaClassTiles`
+  the table of tile pictures (`World[]` in `game/common.h`, `ArenaClassTiles`
   in `gfx_ids.h`). When a cell changes state, the 2 or 4 tiles that show it
   move by a fixed amount in that table, so drawing a trail costs a few
   additions per tile.
@@ -203,7 +211,7 @@ on the same frame.
 ### Colour effects
 
 Three palette entries are rewritten during VBlank (`animate_palette()` in
-`game/main.c`, tables generated from `tools/sms.py`): the neon strips on the
+`game/screen.c`, tables generated from `tools/sms.py`): the neon strips on the
 walls and pylons cycle through magenta and cyan, the floor grid breathes, and
 the cycles' lights flicker. It costs no tiles and almost no CPU time.
 
@@ -212,7 +220,7 @@ screen is shown. Only the cycle sprites in use are loaded for each level.
 
 ## Sound and music
 
-The game drives the SN76489 directly with a small player in `game/main.c`
+The game drives the SN76489 directly with a small player in `game/sound.c`
 (`music_frame()`): lead, bass and a third voice on the three tone channels,
 hat and snare on the noise channel. There is a title theme, an in-game loop,
 and jingles for round clear, crash, match win and game over.
