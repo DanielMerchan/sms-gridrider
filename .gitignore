@@ -8,3 +8,6 @@ Thumbs.db
 
 # Build output
 __pycache__/
+
+# Emulator settings are personal (they hold local paths)
+/emulicious/Emulicious.ini
