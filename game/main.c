@@ -89,7 +89,6 @@ __sfr __at 0x7F PSGPort;
 static unsigned char OptVersus;
 static unsigned char OptArena;                      // versus only
 static unsigned char OptType[2];                    // player 1, player 2
-static unsigned char OptTurnSteer;                  // 0: pad = diagonals, 1: left/right turn
 static unsigned char MenuRow;
 
 // ---- match
@@ -147,7 +146,9 @@ static unsigned char TailHead[MAX_CYC], TailLen[MAX_CYC];
 static unsigned char State;
 static unsigned char StateTimer;
 static unsigned char Frame;
-static unsigned int Keys;
+static unsigned int Keys;                           // pressed this frame
+static unsigned int Held;                           // down right now
+static unsigned int TextAttr;                       // OR-ed into the tiles print_at() writes
 static unsigned int Seed;
 
 static unsigned char SfxTone, SfxNoise;             // remaining frames
@@ -340,6 +341,7 @@ static void print_at(unsigned char x, unsigned char y, const char *s) {
         if (!FontChars[i]) i = 0;
         tile = TILE_FONT;
         tile += i;
+        tile |= TextAttr;
         goto_xy(x++, y);
         SMS_setTile(tile);
         s++;
@@ -800,30 +802,34 @@ static void start_match(void) {
     start_round();
 }
 
-// Steering for a human: pad directions are absolute, buttons turn left/right
-// (or side-jump left/right on a cycle that can).
+// Steering for a human. Every arrow is one fixed direction on the screen,
+// whatever the cycle is doing: the grid is drawn at 45 degrees, so the pad is
+// read turned an eighth clockwise.
+//      LEFT = up-left (NW)       UP = up-right (NE)
+//      DOWN = down-left (SW)     RIGHT = down-right (SE)
+// The arrow for the current heading changes nothing and the opposite one is
+// refused (no U-turns). Buttons turn left/right relative to the cycle, or
+// side-jump on a cycle that can.
 // Cycle 0 reads controller 1, cycle 1 reads controller 2.
+static unsigned char pad_dir(unsigned char k) {
+    if (k & PORT_A_KEY_RIGHT) return 0;
+    if (k & PORT_A_KEY_DOWN)  return 1;
+    if (k & PORT_A_KEY_LEFT)  return 2;
+    if (k & PORT_A_KEY_UP)    return 3;
+    return 0xFF;
+}
+
 static void read_input(unsigned char i) {
     unsigned char d = CycDir[i];
     unsigned char want = CycWant[i];
-    unsigned char nx, ny;
+    unsigned char nx, ny, p;
     unsigned char k = (unsigned char)(i ? (Keys >> 6) : Keys) & 0x3F;
-    if (OptTurnSteer) {
-        // Turn mode: left/right turn relative to the cycle, like a steering wheel.
-        if (k & PORT_A_KEY_LEFT)       want = (d + 3) & 3;
-        else if (k & PORT_A_KEY_RIGHT) want = (d + 1) & 3;
-    } else if (d & 1) {
-        // Diagonal mode. A cycle can only turn onto the other diagonal, which
-        // has two ends; each arrow picks the end that lies on its side of the
-        // screen. Heading SW or NE: the turns are SE (right, down) and NW
-        // (left, up).
-        if (k & (PORT_A_KEY_RIGHT | PORT_A_KEY_DOWN))    want = 0;
-        else if (k & (PORT_A_KEY_LEFT | PORT_A_KEY_UP))  want = 2;
-    } else {
-        // Heading SE or NW: the turns are NE (right, up) and SW (left, down).
-        if (k & (PORT_A_KEY_RIGHT | PORT_A_KEY_UP))      want = 3;
-        else if (k & (PORT_A_KEY_LEFT | PORT_A_KEY_DOWN)) want = 1;
-    }
+    unsigned char h = (unsigned char)(i ? (Held >> 6) : Held) & 0x3F;
+    // A fresh press wins. Otherwise an arrow that is held down keeps asking,
+    // so pressing a little early, or holding through a corner, still turns.
+    p = pad_dir(k);
+    if (p == 0xFF) p = pad_dir(h);
+    if (p != 0xFF) want = p;
     if (k & (PORT_A_KEY_1 | PORT_A_KEY_2)) {
         if (CycleTypes[CycType[i]].jump) {          // shifter: buttons side-jump
             CycJump[i] = (k & PORT_A_KEY_1) ? 1 : 2;
@@ -1051,8 +1057,8 @@ static void draw_cycles(void) {
 }
 
 // ---------------------------------------------------------------- menus ---
-#define RIDER_TOP_Y     4
-#define RIDER_BOTTOM_Y  172
+#define RIDER_TOP_Y     0
+#define RIDER_BOTTOM_Y  176
 
 static void load_rider_sprites(void) {
     SMS_mapROMBank(gfx_title_sprites_bin_bank);
@@ -1114,47 +1120,65 @@ static void show_title(void) {
     State = ST_TITLE;
 }
 
-#define MENU_ROWS   5
-#define MENU_Y(r)   (5 + (r) * 3)
+// ---- menu
+// Campaign shows two rows (game, your cycle); versus adds player 2's cycle
+// and the arena. The chosen row is yellow with arrows either side of its
+// value, and one line under the list explains it.
+#define MENU_Y(r)       (5 + ((r) << 1))
+#define MENU_HINT_Y     14
+#define MENU_ROWS       (OptVersus ? 4 : 2)
+
+static void menu_line(unsigned char y) {
+    unsigned char x;
+    for (x = 3; x < 29; x++) {
+        goto_xy(x, y);
+        SMS_setTile(TILE_HUD_EDGE_H);
+    }
+}
 
 static void draw_menu_row(unsigned char r) {
     unsigned char y = MENU_Y(r);
-    const char *label, *value, *hint = "";
+    const char *label, *value;
+    clear_row(y);
+    if (r >= MENU_ROWS) return;
     switch (r) {
     case 0:
-        label = "MODE";
+        label = "GAME";
         value = OptVersus ? "2P VERSUS" : "CAMPAIGN";
-        hint = OptVersus ? "FIRST TO 5 ROUNDS" : "8 LEVELS - 3 LIVES";
         break;
     case 1:
-        label = "P1";
+        label = OptVersus ? "PLAYER 1" : "YOUR CYCLE";
         value = CycleTypes[OptType[0]].name;
-        hint = CycleTypes[OptType[0]].hint;
         break;
     case 2:
-        label = "P2";
-        value = OptVersus ? CycleTypes[OptType[1]].name : "-";
-        hint = OptVersus ? CycleTypes[OptType[1]].hint : "CPU CYCLES SET BY LEVEL";
-        break;
-    case 3:
-        label = "ARENA";
-        value = OptVersus ? Arenas[OptArena].name : "-";
-        hint = OptVersus ? "" : "ARENA SET BY LEVEL";
+        label = "PLAYER 2";
+        value = CycleTypes[OptType[1]].name;
         break;
     default:
-        label = "STEER";
-        value = OptTurnSteer ? "TURN" : "DIAGONAL";
-        hint = OptTurnSteer ? "LEFT/RIGHT TURN THE CYCLE" : "ARROW = SIDE TO TURN TO";
+        label = "ARENA";
+        value = Arenas[OptArena].name;
         break;
     }
-    clear_row(y);
-    clear_row(y + 1);
-    print_at(3, y, r == MenuRow ? ">" : " ");
-    print_at(5, y, label);
-    print_at(12, y, "<");
-    print_at(14, y, value);
-    print_at(24, y, ">");
-    print_at(6, y + 1, hint);
+    if (r == MenuRow) {
+        TextAttr = TILE_USE_SPRITE_PALETTE;
+        print_at(15, y, "<");
+        print_at(27, y, ">");
+    }
+    print_at(4, y, label);
+    print_at(17, y, value);
+    TextAttr = 0;
+}
+
+static void draw_menu_hint(void) {
+    const char *hint;
+    switch (MenuRow) {
+    case 0:  hint = OptVersus ? "2 PLAYERS - FIRST TO 5 WINS" : "1 PLAYER - 8 LEVELS - 3 LIVES"; break;
+    case 1:  hint = CycleTypes[OptType[0]].hint; break;
+    case 2:  hint = CycleTypes[OptType[1]].hint; break;
+    default: hint = "WHERE THE TWO OF YOU MEET"; break;
+    }
+    clear_row(MENU_HINT_Y);
+    print_centred(MENU_HINT_Y, hint);
 }
 
 static void show_menu(void) {
@@ -1165,21 +1189,40 @@ static void show_menu(void) {
     clear_screen();
     load_rider_sprites();
     music_play(SONG_TITLE);
-    print_at(11, 3, "GRIDRIDER");
-    for (r = 0; r < MENU_ROWS; r++) draw_menu_row(r);
+    SMS_setSpritePaletteColor(GFX_TEXT_INDEX, GFX_TEXT_HILITE);
+    if (MenuRow >= MENU_ROWS) MenuRow = 0;
+    print_centred(2, "G R I D R I D E R");
+    menu_line(3);
+    for (r = 0; r < 4; r++) draw_menu_row(r);
+    menu_line(13);
+    draw_menu_hint();
+    // How the pad steers: each arrow sits at the end of the diagonal it rides
+    // along. The font has no backslash; it is the slash, mirrored.
+    print_at(3, 16, "STEER");
+    print_at(11, 16, "LEFT");
+    print_at(18, 16, "/ UP");
+    print_at(17, 17, "X");
+    print_at(11, 18, "DOWN /");
+    print_at(20, 18, "RIGHT");
+    TextAttr = TILE_FLIPPED_X;
+    print_at(16, 16, "/");
+    print_at(18, 18, "/");
+    TextAttr = 0;
     print_at(1, 20, "PAD: CHOOSE    BUTTON 1: START");
     SMS_displayOn();
     State = ST_MENU;
 }
 
 static void update_menu(void) {
-    unsigned char old = MenuRow;
+    unsigned char old = MenuRow, r;
+    unsigned char rows = MENU_ROWS;
     signed char step = 0;
-    if (Keys & PORT_A_KEY_UP)   MenuRow = (MenuRow + MENU_ROWS - 1) % MENU_ROWS;
-    if (Keys & PORT_A_KEY_DOWN) MenuRow = (MenuRow + 1) % MENU_ROWS;
+    if (Keys & PORT_A_KEY_UP)   MenuRow = MenuRow ? MenuRow - 1 : rows - 1;
+    if (Keys & PORT_A_KEY_DOWN) MenuRow = (MenuRow + 1 == rows) ? 0 : MenuRow + 1;
     if (MenuRow != old) {
         draw_menu_row(old);
         draw_menu_row(MenuRow);
+        draw_menu_hint();
         sfx_blip(0x50);
     }
     if (Keys & PORT_A_KEY_RIGHT) step = 1;
@@ -1188,27 +1231,27 @@ static void update_menu(void) {
         switch (MenuRow) {
         case 0:
             OptVersus ^= 1;
-            draw_menu_row(2);
-            draw_menu_row(3);
+            for (r = 1; r < 4; r++) draw_menu_row(r);
             break;
         case 1:
             OptType[0] = (OptType[0] + GFX_CYCLE_TYPES + step) % GFX_CYCLE_TYPES;
             break;
         case 2:
-            if (OptVersus) OptType[1] = (OptType[1] + GFX_CYCLE_TYPES + step) % GFX_CYCLE_TYPES;
-            break;
-        case 3:
-            if (OptVersus) OptArena = (OptArena + ARENA_SMALL_COUNT + step) % ARENA_SMALL_COUNT;
+            OptType[1] = (OptType[1] + GFX_CYCLE_TYPES + step) % GFX_CYCLE_TYPES;
             break;
         default:
-            OptTurnSteer ^= 1;
+            OptArena = (OptArena + ARENA_SMALL_COUNT + step) % ARENA_SMALL_COUNT;
             break;
         }
         draw_menu_row(MenuRow);
+        draw_menu_hint();
         sfx_blip(0x40);
     }
     if (Keys & (PORT_A_KEY_1 | PORT_A_KEY_2)) {
         sfx_blip(0x30);
+        // Give the cycles their own sprite colour back.
+        SMS_mapROMBank(gfx_spr_pal_bin_bank);
+        SMS_loadSpritePalette(gfx_spr_pal_bin);
         start_match();
     }
 }
@@ -1271,6 +1314,8 @@ void main(void) {
 #endif
     start_match();
 #elif defined(AUTOMENU)
+    MenuRow = AUTOMENU;                             // AUTOTEST=menu<row>; rows 2, 3 need versus
+    OptVersus = AUTOMENU > 1;
     show_menu();
 #else
     show_title();
@@ -1297,6 +1342,7 @@ void main(void) {
         sfx_frame();
         music_frame();
         Keys = SMS_getKeysPressed();
+        Held = SMS_getKeysStatus();
         Frame++;
         CHK(0);
 
