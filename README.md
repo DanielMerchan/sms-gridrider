@@ -71,16 +71,15 @@ Each arrow is one fixed direction on the screen, whatever the cycle is doing:
 
 | Arrow | Direction |
 |-------|-----------|
-| Left | up-left |
-| Up | up-right |
-| Right | down-right |
-| Down | down-left |
+| Up | up-left |
+| Right | up-right |
+| Down | down-right |
+| Left | down-left |
 
-The menu shows the same thing as a small diagram. A cycle cannot reverse, so
-the arrow opposite to its heading takes the turn on that arrow's side of the
-screen instead: riding up-left, Right turns up-right. Only the arrow for the
-way the cycle is already going does nothing. A turn pressed in the first half
-of a cell applies at once; later than that it applies at the next cell.
+The menu shows the same thing as a small diagram. A cycle cannot reverse into
+its own trail, so the arrow opposite to its heading does nothing, and neither
+does the arrow for the way it is already going. A turn pressed in the first
+half of a cell applies at once; later than that it applies at the next cell.
 
 The menu lists only what applies to the chosen game: the campaign asks for
 your cycle; versus also asks for player 2's cycle and the arena. The chosen
