@@ -1,1 +1,0 @@
-// Logo + mini-cycles intro logic
