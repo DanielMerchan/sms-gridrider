@@ -147,6 +147,9 @@ def main():
 
     # ---- title / menu riders: four 16x16 frames, then four 8x16 beam pieces
     rsheet = load("title_sprites", 4 * SPRITE_FRAME + 4 * 8, SPRITE_FRAME, PALETTE_SPR_RGB)
+    # Sprite colour 5 is left free here: the menu repaints it and draws its
+    # highlighted text with it (font pixels are index 5 in either palette).
+    rsheet = [[12 if p == 5 else p for p in row] for row in rsheet]
     rider_tiles = []
     for f in range(4):
         for dx, dy in ((0, 0), (0, 8), (8, 0), (8, 8)):
@@ -277,6 +280,10 @@ def write_header(sizes, data, class_tiles):
     L.append("// ---- Common background tiles (absolute VRAM indices)")
     L.append(f"#define TILE_FONT               {BG_BASE}")
     L.append(f'#define GFX_FONT_CHARS          "{FONT_CHARS}"')
+    L.append("// The font is colour 5. Drawn with TILE_USE_SPRITE_PALETTE it takes sprite")
+    L.append("// colour 5 instead, which the menu sets to GFX_TEXT_HILITE for the chosen row.")
+    L.append(f"#define GFX_TEXT_INDEX          5")
+    L.append(f"#define GFX_TEXT_HILITE         0x{sms_colour_byte((3, 3, 0)):02X}")
     L.append(f"#define TILE_BLANK              {BG_BASE + FONT_CHARS.index(' ')}")
     L.append(f"#define TILE_DIGIT_0            {BG_BASE + FONT_CHARS.index('0')}")
     L.append(f"#define TILE_LETTER_A           {BG_BASE + FONT_CHARS.index('A')}")

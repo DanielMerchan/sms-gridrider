@@ -7,6 +7,7 @@
 #                            the CPU also drives player 1 and lives never run out
 #   AUTOTEST=v3 build.sh     self-playing 2P versus on arena index 3
 #   AUTOTEST=menu build.sh   boot straight into the menu
+#   AUTOTEST=menu3 build.sh  the same, in versus with row 3 chosen (rows 0-3)
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
@@ -30,8 +31,9 @@ for rel in bank*.rel; do
 done
 
 DEFS=()
-if [ "$AUTOTEST" = "menu" ]; then
-    DEFS=(-DAUTOMENU)
+if [ "${AUTOTEST#menu}" != "$AUTOTEST" ]; then
+    row="${AUTOTEST#menu}"
+    DEFS=(-DAUTOMENU="${row:-0}")
 elif [ "${AUTOTEST#v}" != "$AUTOTEST" ]; then
     DEFS=(-DAUTOTEST -DAUTOTEST_VERSUS -DAUTOTEST_LEVEL="${AUTOTEST#v}")
 elif [ -n "$AUTOTEST" ]; then

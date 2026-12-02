@@ -35,6 +35,10 @@ static const unsigned char GfxGlowCycle[4] = { 0x3C, 0x3E, 0x3F, 0x3E };
 // ---- Common background tiles (absolute VRAM indices)
 #define TILE_FONT               256
 #define GFX_FONT_CHARS          " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-!?/'><"
+// The font is colour 5. Drawn with TILE_USE_SPRITE_PALETTE it takes sprite
+// colour 5 instead, which the menu sets to GFX_TEXT_HILITE for the chosen row.
+#define GFX_TEXT_INDEX          5
+#define GFX_TEXT_HILITE         0x0F
 #define TILE_BLANK              256
 #define TILE_DIGIT_0            257
 #define TILE_LETTER_A           267

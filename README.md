@@ -61,31 +61,30 @@ top of `game/main.c` (`Levels[]`), so they are easy to reorder or extend.
 
 | Input | In the menu | In the game |
 |-------|-------------|-------------|
-| D-pad up / down | move between rows | steer (see below) |
-| D-pad left / right | change the value | steer (see below) |
+| D-pad up / down | move between rows | steer |
+| D-pad left / right | change the value | steer |
 | Button 1 | start | turn left, relative to the cycle (Shifter: side-jump left) |
 | Button 2 | start | turn right, relative to the cycle (Shifter: side-jump right) |
 
-There are two steering modes, chosen with **STEER** in the menu.
+The grid is drawn at 45 degrees, so a cycle always rides along a diagonal.
+Each arrow is one fixed direction on the screen, whatever the cycle is doing:
 
-**TURN**: left and right turn the cycle 90 degrees relative to where it is
-heading, like a steering wheel. Up and down do nothing.
+| Arrow | Direction |
+|-------|-----------|
+| Left | up-left |
+| Up | up-right |
+| Right | down-right |
+| Down | down-left |
 
-**DIAGONAL** (default): the grid is drawn at 45 degrees, so a cycle always
-rides along a diagonal and can only turn onto the other diagonal. Each arrow
-picks the end of that diagonal on its side of the screen:
+The menu shows the same thing as a small diagram. A cycle cannot reverse into
+its own trail, so the arrow opposite to its heading does nothing. A turn
+pressed in the first half of a cell applies at once; later than that it
+applies at the next cell. Holding an arrow counts too, so you can press a
+little early.
 
-| Heading | Right | Left | Up | Down |
-|---------|-------|------|----|------|
-| down-right or up-left | up-right | down-left | up-right | down-left |
-| down-left or up-right | down-right | up-left | up-left | down-right |
-
-So pressing Right always takes the turn that goes right, whichever way the
-cycle is heading, and there is never a "dead" arrow.
-
-In both modes a cycle cannot reverse into its own trail. A turn pressed in
-the first half of a cell applies at once; later than that it applies at the
-next cell.
+The menu lists only what applies to the chosen game: the campaign asks for
+your cycle; versus also asks for player 2's cycle and the arena. The chosen
+row is yellow and the line under the list explains it.
 
 Player 1 uses controller 1, player 2 uses controller 2. In Emulicious the keys
 are set under *Options > Input*.
@@ -116,6 +115,7 @@ Test builds:
 AUTOTEST=6 ./game/build.sh run     # self-playing campaign from level 7 (index is 0-based)
 AUTOTEST=v3 ./game/build.sh run    # self-playing 2P versus on arena 3
 AUTOTEST=menu ./game/build.sh run  # boot straight into the menu
+AUTOTEST=menu3 ./game/build.sh run # the same, in versus with row 3 chosen
 ```
 
 ## Project layout
