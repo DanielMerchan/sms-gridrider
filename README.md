@@ -258,3 +258,15 @@ on those screens.
 
 - [devkitSMS / SMSlib](https://github.com/sverx/devkitSMS) by sverx
 - [Emulicious](https://emulicious.net/) by Calindro
+
+## Licence
+
+The game's code, tools and art are by Daniel Merchan Garcia, under the
+[MIT licence](LICENSE).
+
+Bundled third-party files keep their own licences:
+
+- `lib/SMSlib.h` and `lib/crt0_sms.rel` come from devkitSMS (SMSlib is public
+  domain; crt0 is GPL 2 with a linking exception).
+- `emulicious/` is Emulicious, freeware for non-commercial use (see
+  `emulicious/License.txt`); it includes C-BIOS (`emulicious/MSX/cbios.txt`).
