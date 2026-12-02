@@ -147,7 +147,6 @@ static unsigned char State;
 static unsigned char StateTimer;
 static unsigned char Frame;
 static unsigned int Keys;                           // pressed this frame
-static unsigned int Held;                           // down right now
 static unsigned int TextAttr;                       // OR-ed into the tiles print_at() writes
 static unsigned int Seed;
 
@@ -802,34 +801,27 @@ static void start_match(void) {
     start_round();
 }
 
-// Steering for a human. Every arrow is one fixed direction on the screen,
-// whatever the cycle is doing: the grid is drawn at 45 degrees, so the pad is
-// read turned an eighth clockwise.
+// Steering for a human. Every arrow is one fixed direction on the screen:
+// the grid is drawn at 45 degrees, so the pad is read turned an eighth
+// clockwise.
 //      LEFT = up-left (NW)       UP = up-right (NE)
 //      DOWN = down-left (SW)     RIGHT = down-right (SE)
-// The arrow for the current heading changes nothing and the opposite one is
-// refused (no U-turns). Buttons turn left/right relative to the cycle, or
-// side-jump on a cycle that can.
-// Cycle 0 reads controller 1, cycle 1 reads controller 2.
-static unsigned char pad_dir(unsigned char k) {
-    if (k & PORT_A_KEY_RIGHT) return 0;
-    if (k & PORT_A_KEY_DOWN)  return 1;
-    if (k & PORT_A_KEY_LEFT)  return 2;
-    if (k & PORT_A_KEY_UP)    return 3;
-    return 0xFF;
-}
-
+// A cycle cannot reverse, so the arrow opposite to its heading would be dead.
+// Instead it takes the turn on that arrow's side of the screen (riding
+// up-left, RIGHT turns up-right), which is always a turn to the cycle's right.
+// So every arrow but the one for the current heading turns the cycle.
+// Buttons turn left/right relative to the cycle, or side-jump on a cycle
+// that can. Cycle 0 reads controller 1, cycle 1 reads controller 2.
 static void read_input(unsigned char i) {
     unsigned char d = CycDir[i];
     unsigned char want = CycWant[i];
-    unsigned char nx, ny, p;
+    unsigned char nx, ny;
     unsigned char k = (unsigned char)(i ? (Keys >> 6) : Keys) & 0x3F;
-    unsigned char h = (unsigned char)(i ? (Held >> 6) : Held) & 0x3F;
-    // A fresh press wins. Otherwise an arrow that is held down keeps asking,
-    // so pressing a little early, or holding through a corner, still turns.
-    p = pad_dir(k);
-    if (p == 0xFF) p = pad_dir(h);
-    if (p != 0xFF) want = p;
+    if (k & PORT_A_KEY_RIGHT)      want = 0;
+    else if (k & PORT_A_KEY_DOWN)  want = 1;
+    else if (k & PORT_A_KEY_LEFT)  want = 2;
+    else if (k & PORT_A_KEY_UP)    want = 3;
+    if ((k & 0x0F) && want == ((d + 2) & 3)) want = (d + 1) & 3;
     if (k & (PORT_A_KEY_1 | PORT_A_KEY_2)) {
         if (CycleTypes[CycType[i]].jump) {          // shifter: buttons side-jump
             CycJump[i] = (k & PORT_A_KEY_1) ? 1 : 2;
@@ -1342,7 +1334,6 @@ void main(void) {
         sfx_frame();
         music_frame();
         Keys = SMS_getKeysPressed();
-        Held = SMS_getKeysStatus();
         Frame++;
         CHK(0);
 
