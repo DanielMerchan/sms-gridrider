@@ -73,6 +73,7 @@ static const unsigned char GfxGlowCycle[4] = { 0x3C, 0x3E, 0x3F, 0x3E };
 #define GFX_SPRITE_AX           8
 #define GFX_SPRITE_AY           10
 
+#define GFX_TITLE_PROMPT_ROW    17      // PRESS BUTTON 1
 // ---- Title / menu riders: load gfx_title_sprites_bin at sprite tile 0.
 // A rider is two 8x16 sprites (tile, tile + 2); a beam piece is one.
 #define RIDER_BLUE_TILE         0       // rides right; + 4 for the second frame

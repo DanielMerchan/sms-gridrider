@@ -67,6 +67,8 @@ def sms_colour_byte(rgb):
 # Layout shared by generator and converter
 # --------------------------------------------------------------------------
 GAME_TITLE = "GRIDRIDER"  # working title; change here and rebuild
+TITLE_PROMPT_ROW = 17     # "PRESS BUTTON 1"; blinks at run time
+TITLE_CREDITS = ["HOMEBREW BY", "DANIEL MERCHAN GARCIA - 2026"]  # under the prompt
 
 FONT_CHARS = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-!?/'><"
 FONT_TILES = 48  # padded
