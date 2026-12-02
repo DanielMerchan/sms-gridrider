@@ -24,6 +24,7 @@ import os
 import sys
 
 import arenas
+from sms import TITLE_PROMPT_ROW
 from sms import (BG_GRID, BG_NEON, CYCLE_SETS, CYCLE_TYPE_NAMES, CYCLE_TYPES,
                  FONT_CHARS, FONT_TILES, FRAME_CRASH, FRAME_PLAYER, FRAME_RIVAL,
                  GLOW_CYCLE, GRID_CYCLE, HEADINGS, HUD_TILES, NEON_CYCLE,
@@ -318,6 +319,7 @@ def write_header(sizes, data, class_tiles):
     L.append(f"#define GFX_SPRITE_AX           {ax}")
     L.append(f"#define GFX_SPRITE_AY           {ay}")
     L.append("")
+    L.append(f"#define GFX_TITLE_PROMPT_ROW    {TITLE_PROMPT_ROW}      // PRESS BUTTON 1")
     L.append("// ---- Title / menu riders: load gfx_title_sprites_bin at sprite tile 0.")
     L.append("// A rider is two 8x16 sprites (tile, tile + 2); a beam piece is one.")
     L.append("#define RIDER_BLUE_TILE         0       // rides right; + 4 for the second frame")

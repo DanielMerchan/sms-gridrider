@@ -56,7 +56,7 @@ static const CycleType CycleTypes[GFX_CYCLE_TYPES] = {
     { "SPRINTER", "FAST - SOLID TRAIL",      7,  TRAIL_SOLID, 0,  0 },
     { "PHANTOM",  "TRAIL FADES BEHIND IT",   9,  TRAIL_FADE,  20, 0 },
     { "PULSER",   "TRAIL HAS GAPS",          9,  TRAIL_DASH,  0,  0 },
-    { "SHIFTER",  "BUTTONS 1/2: SIDE-JUMP",  10, TRAIL_SOLID, 0,  1 },
+    { "SHIFTER",  "BUTTON 2 + ARROW: SIDE-JUMP",  10, TRAIL_SOLID, 0,  1 },
 };
 
 // Campaign: arena, number of CPU cycles, and the type of each.
@@ -132,6 +132,7 @@ static unsigned char CycDir[MAX_CYC];
 static unsigned char CycWant[MAX_CYC];              // buffered steering
 static unsigned char CycJump[MAX_CYC];              // pending side-jump: 1 left, 2 right
 static unsigned char CycStep[MAX_CYC];
+static unsigned char CycBoost[MAX_CYC];             // button 1 held: two steps a frame
 static unsigned char CycSteps[MAX_CYC];             // frames per cell
 static unsigned char CycCount[MAX_CYC];             // cells travelled
 static int CycBX[MAX_CYC], CycBY[MAX_CYC];          // world pixel position of the current cell
@@ -147,6 +148,7 @@ static unsigned char State;
 static unsigned char StateTimer;
 static unsigned char Frame;
 static unsigned int Keys;                           // pressed this frame
+static unsigned int Held;                           // down right now
 static unsigned int TextAttr;                       // OR-ed into the tiles print_at() writes
 static unsigned int Seed;
 
@@ -761,6 +763,7 @@ static void start_round(void) {
         CycBoom[i] = 0;
         CycCount[i] = 0;
         CycJump[i] = 0;
+        CycBoost[i] = 0;
         CycDU[i] = CycDV[i] = 0;
         cell_base(i);
         Order[i] = i;
@@ -808,26 +811,27 @@ static void start_match(void) {
 //      UP = up-left (NW)         RIGHT = up-right (NE)
 //      LEFT = down-left (SW)     DOWN = down-right (SE)
 // The arrow for the current heading changes nothing and the opposite one is
-// refused (no U-turns). Buttons turn left/right relative to the cycle, or
-// side-jump on a cycle that can.
+// refused (no U-turns). Holding button 1 speeds the cycle up. On a cycle that
+// can side-jump, an arrow pressed while button 2 is held jumps to that side.
 // Cycle 0 reads controller 1, cycle 1 reads controller 2.
 static void read_input(unsigned char i) {
     unsigned char d = CycDir[i];
     unsigned char want = CycWant[i];
     unsigned char nx, ny;
     unsigned char k = (unsigned char)(i ? (Keys >> 6) : Keys) & 0x3F;
+    unsigned char h = (unsigned char)(i ? (Held >> 6) : Held) & 0x3F;
+    CycBoost[i] = h & PORT_A_KEY_1;                 // held: speed up
+    if (!(k & 0x0F)) return;
     if (k & PORT_A_KEY_DOWN)       want = 0;
     else if (k & PORT_A_KEY_LEFT)  want = 1;
     else if (k & PORT_A_KEY_UP)    want = 2;
-    else if (k & PORT_A_KEY_RIGHT) want = 3;
-    if (k & (PORT_A_KEY_1 | PORT_A_KEY_2)) {
-        if (CycleTypes[CycType[i]].jump) {          // shifter: buttons side-jump
-            CycJump[i] = (k & PORT_A_KEY_1) ? 1 : 2;
-            return;
-        }
-        want = (k & PORT_A_KEY_1) ? ((d + 3) & 3) : ((d + 1) & 3);
+    else                           want = 3;
+    if (!((want ^ d) & 1)) return;                  // same way, or a U-turn
+    if ((h & PORT_A_KEY_2) && CycleTypes[CycType[i]].jump) {
+        // Shifter with button 2 held: the arrow side-jumps instead of turning.
+        CycJump[i] = (want == ((d + 3) & 3)) ? 1 : 2;
+        return;
     }
-    if (want == ((d + 2) & 3)) return;              // no U-turns
     CycWant[i] = want;
 
     // Early in a step the cycle has barely left the cell centre: turn right
@@ -967,6 +971,11 @@ static void update_cycles(void) {
         if (!CycAlive[i]) continue;
         if (!CycHuman[i] && CycStep[i] == (unsigned char)(CycSteps[i] - 1 - i)) think(i);
         if (++CycStep[i] == CycSteps[i]) {
+            CycStep[i] = 0;
+            arrive(i);
+        } else if (CycBoost[i] && ++CycStep[i] == CycSteps[i]) {
+            // Boost: a second step this frame. Never past a cell centre in
+            // one frame, so decide() still sees every arrival.
             CycStep[i] = 0;
             arrive(i);
         }
@@ -1198,7 +1207,7 @@ static void show_menu(void) {
     print_at(16, 16, "/");
     print_at(18, 18, "/");
     TextAttr = 0;
-    print_at(1, 20, "PAD: CHOOSE    BUTTON 1: START");
+    print_centred(20, "BUTTON 1: START / BOOST IN GAME");
     SMS_displayOn();
     State = ST_MENU;
 }
@@ -1332,6 +1341,7 @@ void main(void) {
         sfx_frame();
         music_frame();
         Keys = SMS_getKeysPressed();
+        Held = SMS_getKeysStatus();
         Frame++;
         CHK(0);
 
@@ -1339,10 +1349,10 @@ void main(void) {
         case ST_TITLE:
             Seed += Frame | 1;                       // time-to-press seeds the RNG
             if ((Frame & 31) == 0) {                 // blink "PRESS BUTTON 1"
-                if (Frame & 32) clear_row(19);
+                if (Frame & 32) clear_row(GFX_TITLE_PROMPT_ROW);
                 else {
                     SMS_mapROMBank(gfx_title_map_bin_bank);
-                    SMS_loadTileMap(0, 19, gfx_title_map_bin + 19 * 64, 64);
+                    SMS_loadTileMap(0, GFX_TITLE_PROMPT_ROW, gfx_title_map_bin + GFX_TITLE_PROMPT_ROW * 64, 64);
                 }
             }
             draw_riders();

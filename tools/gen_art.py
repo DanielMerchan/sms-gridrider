@@ -8,6 +8,7 @@ png2sms.py prefers the manual copy.
 import os
 import random
 
+from sms import TITLE_CREDITS, TITLE_PROMPT_ROW
 from sms import (CELL_FLOOR, CELL_PLAYER, CELL_RIVAL, CELL_VOID, CYCLE_TYPES,
                  DIAMOND_HW, FONT_CHARS, FONT_TILES, GAME_TITLE, SHEET_COLS,
                  PALETTE_SPR_RGB, SHEET_ROWS, SPRITE_ANCHOR, SPRITE_FRAME, blank,
@@ -422,7 +423,9 @@ def title_screen():
             return CELL_RIVAL
         return CELL_FLOOR
     blit(img, cell_state_fn_to_screen(state_at, 32, 8), 0, 80)
-    draw_text(img, "PRESS BUTTON 1", 9, 19)
+    draw_text(img, "PRESS BUTTON 1", 9, TITLE_PROMPT_ROW)
+    for row, text in enumerate(TITLE_CREDITS):
+        draw_text(img, text, (32 - len(text)) // 2, TITLE_PROMPT_ROW + 2 + 2 * row)
     return img
 
 

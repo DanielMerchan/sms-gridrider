@@ -63,8 +63,8 @@ top of `game/main.c` (`Levels[]`), so they are easy to reorder or extend.
 |-------|-------------|-------------|
 | D-pad up / down | move between rows | steer |
 | D-pad left / right | change the value | steer |
-| Button 1 | start | turn left, relative to the cycle (Shifter: side-jump left) |
-| Button 2 | start | turn right, relative to the cycle (Shifter: side-jump right) |
+| Button 1 | start | hold to speed up |
+| Button 2 | start | Shifter only: hold it and press an arrow to side-jump to that side instead of turning |
 
 The grid is drawn at 45 degrees, so a cycle always rides along a diagonal.
 Each arrow is one fixed direction on the screen, whatever the cycle is doing:
@@ -80,6 +80,9 @@ The menu shows the same thing as a small diagram. A cycle cannot reverse into
 its own trail, so the arrow opposite to its heading does nothing, and neither
 does the arrow for the way it is already going. A turn pressed in the first
 half of a cell applies at once; later than that it applies at the next cell.
+
+Holding button 1 makes the cycle take two steps a frame instead of one, which
+is nearly twice its speed. CPU cycles do not boost.
 
 The menu lists only what applies to the chosen game: the campaign asks for
 your cycle; versus also asks for player 2's cycle and the arena. The chosen
