@@ -138,8 +138,6 @@ gfx_ids.h       generated: tile ids, sprite layout, arena tables
 music_data.h    generated: note table and songs
 lib/            devkitSMS headers and crt0
 emulicious/     bundled emulator
-*.h, main.c     an earlier engine skeleton in the project root (work in
-                progress, does not build yet; the playable game is game/)
 ```
 
 ## Art pipeline

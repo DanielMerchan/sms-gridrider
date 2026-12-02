@@ -1,1 +1,0 @@
-// Scores - Life and the frame around the gameplay
