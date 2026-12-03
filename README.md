@@ -6,6 +6,10 @@ An isometric trail game for the **Sega Master System**, written in C with
 Cycles race over a walled grid and each one leaves a trail behind it. Touch a
 wall, a pit, a trail or another cycle and you crash. Outlast everyone else.
 
+Gridrider is inspired by **Zona 0** (Topo Soft, 1991), my favourite game as a
+child on the Amstrad CPC. It is a tribute written from scratch, not a port: see
+[Credits](#credits).
+
 ![Level 7: Fortress, three CPU cycles; the diamond on the right edge marks one that is off the screen](resources/screenshot.png)
 
 ![Title screen](resources/title.png)
@@ -256,6 +260,11 @@ on those screens.
 
 ## Credits
 
+- **Zona 0**, published by the Spanish studio Topo Soft in 1991 for the
+  Amstrad CPC, ZX Spectrum, MSX and PC, is the game that inspired this one.
+  The idea of light cycles duelling on an isometric grid comes from it, and
+  all credit for that goes to Topo Soft and the team who made it. Gridrider
+  uses none of its code, graphics or music.
 - [devkitSMS / SMSlib](https://github.com/sverx/devkitSMS) by sverx
 - [Emulicious](https://emulicious.net/) by Calindro
 
