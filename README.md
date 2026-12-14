@@ -258,6 +258,15 @@ on those screens.
 - Wall heights are tuned to the tile budget: taller blocks or near walls
   overlap more floor cells and overflow VRAM.
 
+## Download and follow
+
+Made by **RetroCodeCats**: two cats and one unpaid programmer.
+
+- **Download:** [retrocodecats.itch.io](https://retrocodecats.itch.io/)
+- **Videos:** [YouTube](https://www.youtube.com/@retrocodecats)
+- **Development diary:** [Instagram](https://www.instagram.com/retrocodecats/)
+- **Everything else:** [RetroCats Universe](https://linktr.ee/retrocatsuniverse)
+
 ## Credits
 
 - **Zona 0**, published by the Spanish studio Topo Soft in 1991 for the
