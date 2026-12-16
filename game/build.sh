@@ -7,7 +7,7 @@
 #                            the CPU also drives player 1 and lives never run out
 #   AUTOTEST=v3 build.sh     self-playing 2P versus on arena index 3
 #   AUTOTEST=menu build.sh   boot straight into the menu
-#   AUTOTEST=menu3 build.sh  the same, in versus with row 3 chosen (rows 0-3)
+#   AUTOTEST=menu3 build.sh  the same, in versus (menu4: against the CPU)
 # EXTRA="-DFORCE_PAL" adds defines to any build (this one: 50 Hz timing).
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"

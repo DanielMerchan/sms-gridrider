@@ -228,64 +228,11 @@ def render_cycle(body, heading, frame, kind=0, model=cycle_model):
     return outline(img)
 
 
-SIDE_SCALE = 1.35     # side-view riders are drawn a little larger
-SIDE_GROUND = 14      # pixel row of the ground line in a side-view frame
-
-
-def render_side(body, frame, facing):
-    """Pure side view of the striker for the title and menu screens.
-    facing: +1 rides to the right, -1 to the left (sprites cannot be flipped
-    on the Master System, so both are stored)."""
-    ss = SUPERSAMPLE
-    vox = cycle_model(body, frame, 0)
-    img = blank(SPRITE_FRAME, SPRITE_FRAME)
-    for py in range(SPRITE_FRAME):
-        for px in range(SPRITE_FRAME):
-            counts = {}
-            for j in range(ss):
-                for i in range(ss):
-                    s, tt = px + (i + 0.5) / ss, py + (j + 0.5) / ss
-                    mx = (s - SPRITE_FRAME / 2) / SIDE_SCALE * facing
-                    mz = (SIDE_GROUND - tt) / SIDE_SCALE
-                    X, Z = int(mx + 0.5 if mx >= 0 else mx - 0.5), int(mz)
-                    if mz < 0:
-                        continue
-                    for y in (-2, -1, 0, 1, 2):          # nearest layer first
-                        mat = vox.get((X, y, Z))
-                        if mat:
-                            top, right, _ = RAMPS[mat]
-                            c = top if (X, y, Z + 1) not in vox else right
-                            counts[c] = counts.get(c, 0) + 1
-                            break
-            if sum(counts.values()) * 2 >= ss * ss:
-                img[py][px] = max(counts, key=lambda c: (counts[c] + (2 if c in (12, 13, 15) else 0), c))
-    return outline(img)
-
-
 def final_colours(img):
     """The renderer works with yellow as 14 and the blue highlight as 5 (its
     tie-breaks depend on the numbers); the palette has them the other way."""
     swap = {5: 14, 14: 5}
     return [[swap.get(c, c) for c in row] for row in img]
-
-
-def title_sprite_sheet():
-    """Riders for the title and menu: blue rides right, orange rides left,
-    two animation frames each, then an 8x16 light-beam piece (solid, fading)
-    per colour."""
-    sheet = blank(4 * SPRITE_FRAME + 4 * 8, SPRITE_FRAME)
-    for n, (body, facing) in enumerate((("player", 1), ("rival", -1))):
-        for frame in range(2):
-            blit(sheet, render_side(body, frame, facing), (n * 2 + frame) * SPRITE_FRAME, 0)
-        light, mid = RAMPS[body + "_hi"][0], RAMPS[body][1]
-        x0 = 4 * SPRITE_FRAME + n * 16
-        for x in range(8):
-            for row, col in ((10, light), (11, 12), (12, mid)):
-                sheet[row][x0 + x] = col                  # solid piece
-                fade = x if facing > 0 else 7 - x         # thins out away from the bike
-                if (row == 11 and fade >= 2) or (fade >= 5) or (fade >= 3 and (x + row) % 2):
-                    sheet[row][x0 + 8 + x] = col
-    return final_colours(sheet)
 
 
 def outline(img):
@@ -390,9 +337,9 @@ def hud_sheet():
 # ------------------------------------------------------------------ main ---
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for name, img in (("sprites", sprite_sheet()), ("title_sprites", title_sprite_sheet()),
+    for name, img in (("sprites", sprite_sheet()),
                       ("font", font_sheet()), ("hud", hud_sheet())):
-        spr = name in ("sprites", "title_sprites")
+        spr = name == "sprites"
         write_indexed_png(os.path.join(OUT, name + ".png"), img,
                           PALETTE_SPR_RGB if spr else None, transparent0=spr)
         print(f"generated resources/gen/{name}.png  {len(img[0])}x{len(img)}")

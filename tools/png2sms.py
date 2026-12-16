@@ -5,7 +5,9 @@ Reads   resources/manual/<name>.png if present, else resources/gen/<name>.png
         (sprites, font, hud, title) and the arena scenery from arenas.py
 Writes  assets/gfx_sprite_tiles.bin   crash frames, off-screen marker, boost meters
         assets/gfx_cycles<n>.bin      every cycle type, in the variants of CYCLE_ART
-        assets/gfx_title_sprites.bin  side-view riders for the title and menu
+        assets/gfx_menu_pic<n>.bin    the menu's pictures of the riders
+        assets/gfx_menu_map<n>.bin    small maps of the arenas for the menu
+        assets/gfx_menu_bits.bin      speed pips and trail samples for the menu
         assets/gfx_common_tiles.bin   font + hud, always loaded at tile 256
         assets/gfx_title_tiles_a.bin  title screen tiles   (+ _b if it overflows)
         assets/gfx_title_map.bin      32x24 tilemap, 16-bit LE
@@ -171,6 +173,47 @@ class TileSet:
         return a, b
 
 
+MENU_PICTURES, MENU_PIC_W, MENU_PIC_H = 9, 9, 7      # resources/manual/menu_riders.png, in tiles
+MENU_SAMPLE_W = 8
+
+
+def menu_bits():
+    """Speed pips and a sample of each kind of trail: solid, fading, with gaps."""
+    out = []
+    for ink in (4, 13):
+        out.append([[ink if 1 <= y <= 5 and 1 <= x + (y - 3) // 3 <= 5 else 0 for x in range(8)] for y in range(8)])
+    for kind in range(3):
+        strip = blank(MENU_SAMPLE_W * 8, 8)
+        for x in range(MENU_SAMPLE_W * 8):
+            if kind == 1 and (x * 7 + 3) % 16 > x * 16 // (MENU_SAMPLE_W * 8) + 2:
+                continue
+            if kind == 2 and x % 24 >= 16:
+                continue
+            for y, ink in enumerate((0, 8, 8, 7, 7, 7, 6, 0)):
+                strip[y][x] = 2 if y == 3 and x % 8 in (3, 4, 5) else ink
+        out += tiles_of(strip)
+    return out
+
+
+def arena_map(arena):
+    """A 64x32 picture of an arena seen as in the game: one pixel or two a cell."""
+    img, n = blank(64, 32), arena["geo"].n
+    k = 32 // n                                    # cells of small arenas are twice the size
+    ink = {arenas.FLOOR: 7, arenas.WALL: 4, arenas.PIT: 0}
+    for cy in range(n):
+        for cx in range(n):
+            c = arena["grid"][cy][cx]
+            edge = cx in (0, n - 1) or cy in (0, n - 1)
+            colour = 14 if edge else ink[c]
+            for sy in range(k):
+                for sx in range(k):
+                    u, v = cx * k + sx - cy * k - sy + 31, cx * k + sx + cy * k + sy
+                    for x in (u, u + 1):
+                        if 0 <= x < 64 and v // 2 < 32:
+                            img[v // 2][x] = colour
+    return img
+
+
 def mismatch(want, got):
     """How wrong one picture looks in place of another. Worst is a trail
     colour (entries 6..11) that does not belong there at all."""
@@ -239,15 +282,12 @@ def main():
             sprite_tiles += [meter(bars, colour), empty]
     assert len(sprite_tiles) == SPRITE_SLOTS - CRASH_TILE
 
-    # ---- title / menu riders: four 16x16 frames, then four 8x16 beam pieces
-    rsheet = load("title_sprites", 4 * SPRITE_FRAME + 4 * 8, SPRITE_FRAME, PALETTE_SPR_RGB)
-    rider_tiles = []
-    for f in range(4):
-        for dx, dy in ((0, 0), (0, 8), (8, 0), (8, 8)):
-            rider_tiles.append(crop(rsheet, f * SPRITE_FRAME + dx, dy, 8, 8))
-    for b in range(4):
-        for dy in (0, 8):
-            rider_tiles.append(crop(rsheet, 4 * SPRITE_FRAME + b * 8, dy, 8, 8))
+    # ---- menu: pictures of the riders, small maps of the arenas, bars and trails
+    riders = load("menu_riders", MENU_PICTURES * MENU_PIC_W * 8, MENU_PIC_H * 8)
+    # White is entry 2 in the menu: entry 5 turns yellow in its second palette.
+    riders = [[2 if c == 5 else c for c in row] for row in riders]
+    pictures = [tiles_of(crop(riders, n * MENU_PIC_W * 8, 0, MENU_PIC_W * 8, MENU_PIC_H * 8))
+                for n in range(MENU_PICTURES)]
 
     # ---- common background tiles
     font = tiles_of(load("font", 128, FONT_TILES // 16 * 8))
@@ -281,7 +321,7 @@ def main():
 
     outputs = {
         "gfx_sprite_tiles.bin": b"".join(encode_tile(t) for t in sprite_tiles),
-        "gfx_title_sprites.bin": b"".join(encode_tile(t) for t in rider_tiles),
+        "gfx_menu_bits.bin": b"".join(encode_tile(t) for t in menu_bits()),
         "gfx_common_tiles.bin": b"".join(encode_tile(t) for t in common),
         "gfx_title_map.bin": bytes(title_map),
         "gfx_title_pal.bin": bytes(sms_colour_byte(c) for c in PALETTE_TITLE),
@@ -290,6 +330,12 @@ def main():
     }
     for n, tiles in enumerate(cycle_tiles):
         outputs[f"gfx_cycles{n}.bin"] = b"".join(encode_tile(t) for t in tiles)
+    for n, tiles in enumerate(pictures):
+        outputs[f"gfx_menu_pic{n}.bin"] = b"".join(encode_tile(t) for t in tiles)
+    layouts = [(a["geo"], a["name"]) for a in data["arenas"]]
+    for n, a in enumerate(data["arenas"]):
+        outputs[f"gfx_menu_map{n}.bin"] = b"".join(encode_tile(t) for t in tiles_of(arena_map(a)))
+    menu_maps = [layouts.index((s["arena"]["geo"], s["arena"]["name"])) for s in stages]
     outputs["gfx_markers.bin"] = b"".join(encode_tile(t) for t in marker_tiles)
     words = lambda values: b"".join(bytes((v & 0xFF, v >> 8)) for v in values)
     for n, s in enumerate(stages):
@@ -317,7 +363,7 @@ def main():
             f.write(blob)
         print(f"wrote assets/{name}  {len(blob)} bytes")
 
-    write_header(sizes, stages, set_names)
+    write_header(sizes, stages, set_names, menu_maps)
     preview(sheet, common, title_img, title_rgb, [sets[n] for n in set_names])
     print(f"title tiles {sizes['title'][0]}")
 
@@ -327,7 +373,7 @@ def c_rows(values, per_row, fmt="{}"):
             for i in range(0, len(values), per_row)]
 
 
-def write_header(sizes, stages, set_names):
+def write_header(sizes, stages, set_names, menu_maps):
     ax, ay = SPRITE_ANCHOR
     L = []
     L.append("// Generated by tools/png2sms.py - do not edit by hand.")
@@ -383,6 +429,7 @@ def write_header(sizes, stages, set_names):
     L.append(f'#define GFX_FONT_CHARS          "{FONT_CHARS}"')
     L.append("// The font is colour 5. Drawn with TILE_USE_SPRITE_PALETTE it takes sprite")
     L.append("// colour 5 instead: yellow, used for the menu's chosen row.")
+    L.append("#define GFX_TEXT_INDEX          5")
     L.append(f"#define TILE_BLANK              {BG_BASE + FONT_CHARS.index(' ')}")
     L.append(f"#define TILE_DIGIT_0            {BG_BASE + FONT_CHARS.index('0')}")
     L.append(f"#define TILE_LETTER_A           {BG_BASE + FONT_CHARS.index('A')}")
@@ -422,12 +469,23 @@ def write_header(sizes, stages, set_names):
     L.append("#define GFX_EYES_INDEX          14      // title palette: only the giant cat's eyes use it")
     L.append(f"#define GFX_EYES_OPEN           0x{sms_colour_byte(PALETTE_TITLE[14]):02X}")
     L.append(f"#define GFX_EYES_SHUT           0x{sms_colour_byte(PALETTE_TITLE[3]):02X}")
-    L.append("// ---- Title / menu riders: load gfx_title_sprites_bin at sprite tile 0.")
-    L.append("// A rider is two 8x16 sprites (tile, tile + 2); a beam piece is one.")
-    L.append("#define RIDER_BLUE_TILE         0       // rides right; + 4 for the second frame")
-    L.append("#define RIDER_ORANGE_TILE       8       // rides left;  + 4 for the second frame")
-    L.append("#define BEAM_BLUE_TILE          16      // solid; + 2 for the fading end piece")
-    L.append("#define BEAM_ORANGE_TILE        20")
+    L.append("// ---- Menu: all background tiles, drawn in blue. Entries 6..8 are the hue, 2 is")
+    L.append("// white; with the sprite palette set to a copy of the background's but for the")
+    L.append("// hue, the same picture shows a rival's colour.")
+    L.append("// Pictures (gfx_menu_pic<n>_bin): the five cycles, then the CPU's machines for")
+    L.append("// the types after the first. Maps: one per entry of Arenas[].")
+    L.append(f"#define GFX_PIC_W               {MENU_PIC_W}")
+    L.append(f"#define GFX_PIC_H               {MENU_PIC_H}")
+    L.append("#define GFX_MAP_W               8")
+    L.append("#define GFX_MAP_H               4")
+    row = lambda stem, suffix, ids: ", ".join(f"gfx_menu_{stem}{n}_bin{suffix}" for n in ids)
+    L.append(f"static const unsigned char * const MenuPic[{MENU_PICTURES}] = {{ {row('pic', '', range(MENU_PICTURES))} }};")
+    L.append(f"static const unsigned char MenuPicBank[{MENU_PICTURES}] = {{ {row('pic', '_bank', range(MENU_PICTURES))} }};")
+    L.append(f"static const unsigned char * const MenuMap[{len(menu_maps)}] = {{ {row('map', '', menu_maps)} }};")
+    L.append(f"static const unsigned char MenuMapBank[{len(menu_maps)}] = {{ {row('map', '_bank', menu_maps)} }};")
+    L.append("// gfx_menu_bits_bin: a pip that is lit, one that is not, then a sample of each")
+    L.append("// kind of trail, GFX_SAMPLE_W tiles long.")
+    L.append(f"#define GFX_SAMPLE_W            {MENU_SAMPLE_W}")
     L.append("")
     L.append("// ---- Arenas (see tools/arenas.py)")
     L.append("// An arena is a world of w x h tiles. Small arenas (the first")

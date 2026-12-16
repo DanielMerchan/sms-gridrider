@@ -8,13 +8,14 @@ static void animate_palette(void) {
     if ((Frame & 7) == 0) {
         if (++AnimNeon == GFX_NEON_STEPS) AnimNeon = 0;
         SMS_setBGPaletteColor(GFX_NEON_INDEX, GfxNeonCycle[AnimNeon]);
-        SMS_setSpritePaletteColor(GFX_GLOW_INDEX, GfxGlowCycle[AnimNeon % GFX_GLOW_STEPS]);
+        if (State != ST_MENU)                       // (there that entry is a grey)
+            SMS_setSpritePaletteColor(GFX_GLOW_INDEX, GfxGlowCycle[AnimNeon % GFX_GLOW_STEPS]);
     }
     if (State == ST_TITLE) {                        // the giant cat blinks, twice at times
         if (Frame == 0 || (Frame == 14 && (Seed & 1))) SMS_setBGPaletteColor(GFX_EYES_INDEX, GFX_EYES_SHUT);
         else if (Frame == 7 || Frame == 21) SMS_setBGPaletteColor(GFX_EYES_INDEX, GFX_EYES_OPEN);
     }
-    if ((Frame & 15) == 8) {
+    if ((Frame & 15) == 8 && State != ST_MENU) {    // the menu uses that entry as white
         if (++AnimGrid == GFX_GRID_STEPS) AnimGrid = 0;
         SMS_setBGPaletteColor(GFX_GRID_INDEX, GfxGridCycle[AnimGrid]);
     }

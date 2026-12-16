@@ -111,9 +111,9 @@ half of a cell applies at once; later than that it applies at the next cell.
 
 The console's Pause button stops and resumes the game.
 
-The menu lists only what applies to the chosen game: the campaign asks for
-the level and your cycle; versus asks for both cycles and the arena. The chosen
-row is yellow and the line under the list explains it.
+The menu's top line chooses the game. The campaign then asks for your cycle and the
+level; versus asks for both riders and the arena. What the pad is changing is
+yellow, between arrows.
 
 Player 1 uses controller 1, player 2 uses controller 2. In Emulicious the keys
 are set under *Options > Input*.
@@ -148,7 +148,7 @@ Test builds:
 AUTOTEST=6 ./game/build.sh run     # self-playing campaign from level 7 (index is 0-based)
 AUTOTEST=v3 ./game/build.sh run    # self-playing 2P versus on arena 3
 AUTOTEST=menu ./game/build.sh run  # boot straight into the menu
-AUTOTEST=menu3 ./game/build.sh run # the same, in versus with row 3 chosen
+AUTOTEST=menu3 ./game/build.sh run # the same, in versus (menu4: against the CPU)
 EXTRA=-DFORCE_PAL ./game/build.sh run  # 50 Hz timing on any console
 ```
 
@@ -278,9 +278,12 @@ of its own, loaded only while it is shown: 310 tiles, with the sky and the floor
 made of a few that repeat. What moves costs only palette entries: the ears and
 the grid pulse, and the giant cat blinks. The prompt blinks too.
 
-In the menu two side-view light cycles streak across the top and bottom, each
-dragging a beam of light. They are extra sprites
-(`resources/gen/title_sprites.png`) loaded only there.
+The menu shows what you are choosing: a picture of the cycle with its speed and a
+sample of its trail, a small map of the arena and the rivals of the level; in
+versus, both riders face to face. The pictures (`resources/manual/menu_riders.png`)
+are background tiles drawn in blue. A tile can use either of the console's two
+palettes, so the rival's side uses the second one, set to the same colours with
+another hue: one picture serves every colour.
 
 ## Limits and known gaps
 

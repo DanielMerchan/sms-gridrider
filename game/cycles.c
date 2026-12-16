@@ -130,7 +130,9 @@ static void tail_push(unsigned char i, unsigned int cell) {
 // rival has the colour of its type, the same on its machine and its trail.
 static void load_cycle_sprites(void) {
     unsigned char i, several = NumCyc > 2;
-    SMS_mapROMBank(gfx_spr_pal_bin_bank);           // the last round may have borrowed entries
+    SMS_mapROMBank(gfx_bg_pal_bin_bank);            // the menu and the last round borrow entries
+    SMS_loadBGPalette(gfx_bg_pal_bin);
+    SMS_mapROMBank(gfx_spr_pal_bin_bank);
     SMS_loadSpritePalette(gfx_spr_pal_bin);
     SMS_mapROMBank(gfx_sprite_tiles_bin_bank);
     SMS_loadTiles(gfx_sprite_tiles_bin, GFX_CRASH_TILE, gfx_sprite_tiles_bin_size);

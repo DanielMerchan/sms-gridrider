@@ -58,6 +58,7 @@ static const unsigned char TypeColours[5][4] = {
 #define GFX_FONT_CHARS          " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-!?/'><"
 // The font is colour 5. Drawn with TILE_USE_SPRITE_PALETTE it takes sprite
 // colour 5 instead: yellow, used for the menu's chosen row.
+#define GFX_TEXT_INDEX          5
 #define TILE_BLANK              256
 #define TILE_DIGIT_0            257
 #define TILE_LETTER_A           267
@@ -96,12 +97,22 @@ static const unsigned char CycleArtBank[7] = { gfx_cycles0_bin_bank, gfx_cycles1
 #define GFX_EYES_INDEX          14      // title palette: only the giant cat's eyes use it
 #define GFX_EYES_OPEN           0x0D
 #define GFX_EYES_SHUT           0x11
-// ---- Title / menu riders: load gfx_title_sprites_bin at sprite tile 0.
-// A rider is two 8x16 sprites (tile, tile + 2); a beam piece is one.
-#define RIDER_BLUE_TILE         0       // rides right; + 4 for the second frame
-#define RIDER_ORANGE_TILE       8       // rides left;  + 4 for the second frame
-#define BEAM_BLUE_TILE          16      // solid; + 2 for the fading end piece
-#define BEAM_ORANGE_TILE        20
+// ---- Menu: all background tiles, drawn in blue. Entries 6..8 are the hue, 2 is
+// white; with the sprite palette set to a copy of the background's but for the
+// hue, the same picture shows a rival's colour.
+// Pictures (gfx_menu_pic<n>_bin): the five cycles, then the CPU's machines for
+// the types after the first. Maps: one per entry of Arenas[].
+#define GFX_PIC_W               9
+#define GFX_PIC_H               7
+#define GFX_MAP_W               8
+#define GFX_MAP_H               4
+static const unsigned char * const MenuPic[9] = { gfx_menu_pic0_bin, gfx_menu_pic1_bin, gfx_menu_pic2_bin, gfx_menu_pic3_bin, gfx_menu_pic4_bin, gfx_menu_pic5_bin, gfx_menu_pic6_bin, gfx_menu_pic7_bin, gfx_menu_pic8_bin };
+static const unsigned char MenuPicBank[9] = { gfx_menu_pic0_bin_bank, gfx_menu_pic1_bin_bank, gfx_menu_pic2_bin_bank, gfx_menu_pic3_bin_bank, gfx_menu_pic4_bin_bank, gfx_menu_pic5_bin_bank, gfx_menu_pic6_bin_bank, gfx_menu_pic7_bin_bank, gfx_menu_pic8_bin_bank };
+static const unsigned char * const MenuMap[15] = { gfx_menu_map0_bin, gfx_menu_map1_bin, gfx_menu_map2_bin, gfx_menu_map3_bin, gfx_menu_map4_bin, gfx_menu_map5_bin, gfx_menu_map6_bin, gfx_menu_map7_bin, gfx_menu_map8_bin, gfx_menu_map9_bin, gfx_menu_map10_bin, gfx_menu_map11_bin, gfx_menu_map13_bin, gfx_menu_map12_bin, gfx_menu_map7_bin };
+static const unsigned char MenuMapBank[15] = { gfx_menu_map0_bin_bank, gfx_menu_map1_bin_bank, gfx_menu_map2_bin_bank, gfx_menu_map3_bin_bank, gfx_menu_map4_bin_bank, gfx_menu_map5_bin_bank, gfx_menu_map6_bin_bank, gfx_menu_map7_bin_bank, gfx_menu_map8_bin_bank, gfx_menu_map9_bin_bank, gfx_menu_map10_bin_bank, gfx_menu_map11_bin_bank, gfx_menu_map13_bin_bank, gfx_menu_map12_bin_bank, gfx_menu_map7_bin_bank };
+// gfx_menu_bits_bin: a pip that is lit, one that is not, then a sample of each
+// kind of trail, GFX_SAMPLE_W tiles long.
+#define GFX_SAMPLE_W            8
 
 // ---- Arenas (see tools/arenas.py)
 // An arena is a world of w x h tiles. Small arenas (the first

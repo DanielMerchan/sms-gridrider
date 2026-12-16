@@ -98,8 +98,11 @@ void main(void) {
 #endif
     start_match();
 #elif defined(AUTOMENU)
-    MenuRow = AUTOMENU;                             // AUTOTEST=menu<row>; rows 2, 3 need versus
-    OptVersus = AUTOMENU > 1;
+    MenuRow = AUTOMENU;                             // AUTOTEST=menu<row>: 0-2 campaign, 3 versus, 4 against the CPU
+    OptVersus = AUTOMENU > 2;
+    OptCpu = AUTOMENU > 3;
+    if (OptVersus) MenuRow = 2;
+    Reached = LEVEL_COUNT - 1;
     show_menu();
 #else
     show_title();
@@ -127,7 +130,7 @@ void main(void) {
             upload_frames(NumCyc, 0);
             SMS_mapROMBank(Ar->info_bank);           // its place during a round
         } else if (State == ST_MENU) {
-            upload_frames(2, MENU_CYCLE_TILE);
+            upload_frames(NumCyc, 0);
         }
         flush_pending();
         SMS_initSprites();
@@ -163,7 +166,6 @@ void main(void) {
 
         case ST_MENU:
             Seed += Frame | 1;
-            draw_riders();
             update_menu();
             break;
 

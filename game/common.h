@@ -43,11 +43,11 @@ typedef struct {
 #define TYPE_SHIFTER   4
 
 static const CycleType CycleTypes[GFX_CYCLE_TYPES] = {
-    { "STRIKER",  "BALANCED - SOLID TRAIL",  10, TRAIL_SOLID, 0,  0 },
-    { "SPRINTER", "FAST - SOLID TRAIL",      7,  TRAIL_SOLID, 0,  0 },
-    { "PHANTOM",  "TRAIL FADES BEHIND IT",   9,  TRAIL_FADE,  20, 0 },
-    { "PULSER",   "TRAIL HAS GAPS",          9,  TRAIL_DASH,  0,  0 },
-    { "SHIFTER",  "BUTTON 2 + ARROW: SIDE-JUMP",  10, TRAIL_SOLID, 0,  1 },
+    { "STRIKER",  "THE CLASSIC. NO SURPRISES.",  10, TRAIL_SOLID, 0,  0 },
+    { "SPRINTER", "THE FASTEST. MIND THE WALLS.",      7,  TRAIL_SOLID, 0,  0 },
+    { "PHANTOM",  "ITS TRAIL FADES BEHIND IT",   9,  TRAIL_FADE,  20, 0 },
+    { "PULSER",   "GAPS IN ITS TRAIL TO SLIP BY",          9,  TRAIL_DASH,  0,  0 },
+    { "SHIFTER",  "BUTTON 2 + ARROW: JUMPS ASIDE",  10, TRAIL_SOLID, 0,  1 },
 };
 
 // Campaign: arena (its _2 or _3 version when there are that many CPU cycles),
@@ -173,9 +173,6 @@ static unsigned char MusLen[4];                     // ticks left in the current
 static unsigned char MusNote[3], MusAge[3];
 static unsigned char MusTick, DrumAtt;
 
-// ---- title / menu riders
-static int RiderX[2];
-static unsigned char RiderWait[2];
 static unsigned char AnimNeon, AnimGrid;            // palette animation steps
 
 #ifdef AUTOTEST
