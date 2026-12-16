@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 """Generate all game art as indexed PNGs in resources/gen/.
 
-Everything here is original, procedurally drawn art. To hand-edit an image,
+Everything here is original, procedurally drawn art. (The title screen is the
+exception: it is a picture, resources/manual/title.png.) To hand-edit an image,
 copy it from resources/gen/ to resources/manual/ and edit it there:
 png2sms.py prefers the manual copy.
 """
 import os
 import random
 
-from sms import TITLE_CREDITS, TITLE_PROMPT_ROW
-from sms import (CELL_FLOOR, CELL_PLAYER, CELL_RIVAL, CELL_VOID, CYCLE_TYPES,
-                 DIAMOND_HW, FONT_CHARS, FONT_TILES, GAME_TITLE, SHEET_COLS,
-                 PALETTE_SPR_RGB, SHEET_ROWS, SPRITE_ANCHOR, SPRITE_FRAME, blank,
-                 blit, write_indexed_png)
+from sms import (CYCLE_TYPES, FONT_CHARS, FONT_TILES, SHEET_COLS, PALETTE_SPR_RGB,
+                 SHEET_ROWS, SPRITE_ANCHOR, SPRITE_FRAME, blank, blit, write_indexed_png)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "resources", "gen")
@@ -336,77 +334,6 @@ def sprite_sheet():
     return final_colours(sheet)
 
 
-# ----------------------------------------------------------------- floor ---
-def cell_image(state):
-    """16x8 diamond for one arena cell; None outside the diamond."""
-    img = [[None] * 16 for _ in range(8)]
-    fill, edge, low = {
-        CELL_VOID: (0, 0, 0),
-        CELL_FLOOR: (1, 2, 1),
-        CELL_PLAYER: (7, 8, 6),
-        CELL_RIVAL: (10, 11, 9),
-    }[state]
-    for r in range(8):
-        hw = DIAMOND_HW[r]
-        for x in range(8 - hw, 8 + hw):
-            col = fill
-            if r < 4 and (x < 8 - hw + 2 or x >= 8 + hw - 2):
-                col = edge  # upper edges: grid line / lit rim
-            elif r >= 5 and state in (CELL_PLAYER, CELL_RIVAL):
-                col = low   # shaded lower part gives the trail some body
-            img[r][x] = col
-    if state in (CELL_PLAYER, CELL_RIVAL):
-        for x in range(6, 10):
-            img[3][x] = 5  # hot core
-    elif state == CELL_FLOOR:
-        img[0][7] = img[0][8] = 3  # glowing node where grid lines cross
-    return img
-
-
-CELLS = [cell_image(s) for s in range(4)]
-
-
-def floor_tile(a, b, c):
-    """8x8 tile for an EVEN screen column.
-
-    a: cell whose right half fills the left of the tile
-    b: cell above-right (its lower-left quarter shows in the top-right corner)
-    c: cell below-right (its upper-left quarter shows in the bottom-right)
-    Odd screen columns use the same tile flipped horizontally.
-    """
-    tile = blank(8, 8)
-    for py in range(8):
-        for px in range(8):
-            if px < DIAMOND_HW[py]:
-                tile[py][px] = CELLS[a][py][8 + px]
-            elif py < 4:
-                tile[py][px] = CELLS[b][py + 4][px]
-            else:
-                tile[py][px] = CELLS[c][py - 4][px]
-    return tile
-
-
-def cell_state_fn_to_screen(state_at, cols, rows):
-    """Render a cols x rows tile area from state_at(u, v) -> cell state.
-
-    Cell (u, v) is the diamond whose bounding box starts at (8u-8, 4v);
-    u = cx - cy, v = cx + cy. Mirrors the formula documented in gfx_ids.h.
-    """
-    img = blank(cols * 8, rows * 8)
-    for ty in range(rows):
-        for tx in range(cols):
-            if tx % 2 == 0:
-                a, bc_u = state_at(tx, 2 * ty), tx + 1
-            else:
-                a, bc_u = state_at(tx + 1, 2 * ty), tx
-            b, c = state_at(bc_u, 2 * ty - 1), state_at(bc_u, 2 * ty + 1)
-            tile = floor_tile(a, b, c)
-            if tx % 2:
-                tile = [row[::-1] for row in tile]
-            blit(img, tile, tx * 8, ty * 8)
-    return img
-
-
 # ------------------------------------------------------------------ font ---
 GLYPHS = {
     "0": "0E11131519110E", "1": "040C040404040E", "2": "0E11010204081F",
@@ -443,14 +370,6 @@ def font_sheet():
     return sheet
 
 
-def draw_text(img, text, tx, ty):
-    for i, ch in enumerate(text):
-        for y, row in enumerate(glyph_bits(ch)):
-            for x, bit in enumerate(row):
-                if bit:
-                    img[ty * 8 + y][(tx + i) * 8 + 1 + x] = 5
-
-
 # ------------------------------------------------------------------- hud ---
 def hud_sheet():
     """corner (top-left), horizontal edge (top), vertical edge (left)."""
@@ -468,52 +387,11 @@ def hud_sheet():
     return sheet
 
 
-# ----------------------------------------------------------------- title ---
-def title_screen():
-    img = blank(256, 192)
-    # Logo: font scaled 3x with a vertical gradient and a drop shadow.
-    scale = 3
-    width = len(GAME_TITLE) * 6 * scale - scale
-    x0 = ((256 - width) // 2) & ~7
-    y0 = 32
-    gradient = [5, 5, 4, 4, 8, 7, 7]
-    for i, ch in enumerate(GAME_TITLE):
-        for gy, row in enumerate(glyph_bits(ch)):
-            for gx, bit in enumerate(row):
-                if not bit:
-                    continue
-                for sy in range(scale):
-                    for sx in range(scale):
-                        px = x0 + (i * 6 + gx) * scale + sx
-                        py = y0 + gy * scale + sy
-                        if img[py + 2][px + 2] == 0:
-                            img[py + 2][px + 2] = 6  # shadow
-                        img[py][px] = gradient[gy]
-    for x in range(x0, x0 + width):
-        img[y0 + 7 * scale + 4][x] = 12
-    # A strip of arena floor with two crossing trails.
-    def state_at(u, v):
-        cx, cy = (u + v) // 2, (v - u) // 2
-        if not (4 <= v <= 11):
-            return CELL_VOID
-        if cy == -6 and cx <= 12:
-            return CELL_PLAYER
-        if cx == 14 and cy >= -9:
-            return CELL_RIVAL
-        return CELL_FLOOR
-    blit(img, cell_state_fn_to_screen(state_at, 32, 8), 0, 80)
-    draw_text(img, "PRESS BUTTON 1", 9, TITLE_PROMPT_ROW)
-    for row, text in enumerate(TITLE_CREDITS):
-        draw_text(img, text, (32 - len(text)) // 2, TITLE_PROMPT_ROW + 2 + 2 * row)
-    return img
-
-
 # ------------------------------------------------------------------ main ---
 def main():
     os.makedirs(OUT, exist_ok=True)
     for name, img in (("sprites", sprite_sheet()), ("title_sprites", title_sprite_sheet()),
-                      ("font", font_sheet()), ("hud", hud_sheet()),
-                      ("title", title_screen())):
+                      ("font", font_sheet()), ("hud", hud_sheet())):
         spr = name in ("sprites", "title_sprites")
         write_indexed_png(os.path.join(OUT, name + ".png"), img,
                           PALETTE_SPR_RGB if spr else None, transparent0=spr)

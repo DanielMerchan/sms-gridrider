@@ -11,7 +11,7 @@ import arenas
 from png2sms import CYCLE_ART, MARKER, inks, recolour
 from sms import (CYCLE_TYPES, PALETTE_BG, PALETTE_SPR, PALETTE_BG_RGB, PALETTE_SPR_RGB, RIVAL_INKS,
                  TYPE_COLOURS, SPRITE_ANCHOR,
-                 SPRITE_FRAME, read_png_indexed, write_rgb_png)
+                 SPRITE_FRAME, read_png_indexed, read_png_rgba, write_rgb_png)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GEN = os.path.join(ROOT, "resources", "gen")
@@ -97,8 +97,8 @@ def main():
         print("wrote", os.path.relpath(path, ROOT))
 
     save("screenshot.png", compose("FORTRESS", CYCLES, CAM))
-    title, _ = read_png_indexed(os.path.join(GEN, "title.png"))
-    save("title.png", [[PALETTE_BG_RGB[c] for c in row] for row in title])
+    title = read_png_rgba(os.path.join(ROOT, "resources", "manual", "title.png"))
+    save("title.png", [[c[:3] for c in row] for row in title])
 
 
 if __name__ == "__main__":

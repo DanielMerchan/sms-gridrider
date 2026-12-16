@@ -166,7 +166,7 @@ game/           the game and build.sh (output: game/gridrider.sms)
   menus.c         title, menu, end of round / match
 tools/          art pipeline (Python)
   sms.py          palette, shared constants, PNG reader/writer
-  gen_art.py      draws sprites, font, HUD and title as PNGs in resources/gen/
+  gen_art.py      draws sprites, font and HUD as PNGs in resources/gen/
   arenas.py       arena layouts and the 3D scenery renderer
   png2sms.py      converts everything to assets/*.bin and writes gfx_ids.h
   music.py        songs for the PSG music player, writes music_data.h
@@ -186,7 +186,8 @@ All art is original and drawn procedurally by `tools/gen_art.py` and
 `tools/arenas.py`. To hand-edit an image, copy it from `resources/gen/` to
 `resources/manual/` and edit it there: `png2sms.py` prefers the manual copy.
 Images must use the palettes in `tools/sms.py`: 16 colours for the
-background (font, HUD, title, arenas) and a separate 16 for sprites.
+background (font, HUD, arenas), another 16 for the title screen and 16 for
+sprites.
 
 The cycles and the CPU's machines are small voxel models rasterised with a depth
 buffer at 4x resolution and reduced to 16x16 pixels (`cycle_model` and
@@ -272,10 +273,14 @@ step.
 
 ## Title and menu
 
-Two side-view light cycles streak across the top and bottom of the title and
-menu screens, each dragging a beam of light, and the title prompt blinks.
-The riders are extra sprites (`resources/gen/title_sprites.png`) loaded only
-on those screens.
+The title screen is a picture (`resources/manual/title.png`) with sixteen colours
+of its own, loaded only while it is shown: 310 tiles, with the sky and the floor
+made of a few that repeat. What moves costs only palette entries: the ears and
+the grid pulse, and the giant cat blinks. The prompt blinks too.
+
+In the menu two side-view light cycles streak across the top and bottom, each
+dragging a beam of light. They are extra sprites
+(`resources/gen/title_sprites.png`) loaded only there.
 
 ## Limits and known gaps
 

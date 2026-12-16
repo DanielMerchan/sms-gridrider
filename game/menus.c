@@ -18,7 +18,7 @@ static void rider_sprite(int x, unsigned char y, unsigned char tile) {
     if (x >= 0 && x <= 248) SMS_addSprite((unsigned char)x, y, tile);
 }
 
-// Two light cycles streak across the top and bottom of the title and menu,
+// Two light cycles streak across the top and bottom of the menu,
 // each dragging a beam of light. 7 sprites per row, under the limit of 8.
 static void draw_riders(void) {
     unsigned char k, f = ((Frame >> 2) & 1) << 2;
@@ -50,9 +50,9 @@ static void show_title(void) {
     SMS_displayOff();
     hide_sprites();
     camera_reset();
-    set_rival_colour(TYPE_STRIKER);
     TilesLoaded = 0xFF;                             // the title's tiles replace the arena's
-    load_rider_sprites();
+    SMS_mapROMBank(gfx_title_pal_bin_bank);         // it has its own sixteen colours
+    SMS_loadBGPalette(gfx_title_pal_bin);
     music_play(SONG_TITLE);
     SMS_mapROMBank(gfx_title_tiles_a_bin_bank);
     SMS_loadTiles(gfx_title_tiles_a_bin, GFX_SET_A_TILE, gfx_title_tiles_a_bin_size);
@@ -170,6 +170,8 @@ static void show_menu(void) {
     hide_sprites();
     camera_reset();
     clear_screen();
+    SMS_mapROMBank(gfx_bg_pal_bin_bank);            // the title has changed it
+    SMS_loadBGPalette(gfx_bg_pal_bin);
     load_rider_sprites();
     menu_cycles();
     CycFrame[0] = CycFrame[1] = 0;

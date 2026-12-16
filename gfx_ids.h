@@ -8,7 +8,7 @@
 #define GFX_BG_TILE_BASE        256
 #define GFX_SET_A_TILE          307     // load gfx_<screen>_tiles_a here
 #define GFX_SET_B_TILE          58      // load gfx_<screen>_tiles_b here
-#define GFX_TITLE_HAS_B         0
+#define GFX_TITLE_HAS_B         1
 // Arena tile sets (ArenaDef.set): load both parts (part b may be empty).
 typedef struct {
     const unsigned char *a, *b;
@@ -92,7 +92,10 @@ static const unsigned char CycleArtBank[7] = { gfx_cycles0_bin_bank, gfx_cycles1
 #define GFX_SPRITE_AX           8
 #define GFX_SPRITE_AY           10
 
-#define GFX_TITLE_PROMPT_ROW    17      // PRESS BUTTON 1
+#define GFX_TITLE_PROMPT_ROW    19      // PRESS BUTTON 1
+#define GFX_EYES_INDEX          14      // title palette: only the giant cat's eyes use it
+#define GFX_EYES_OPEN           0x0D
+#define GFX_EYES_SHUT           0x11
 // ---- Title / menu riders: load gfx_title_sprites_bin at sprite tile 0.
 // A rider is two 8x16 sprites (tile, tile + 2); a beam piece is one.
 #define RIDER_BLUE_TILE         0       // rides right; + 4 for the second frame

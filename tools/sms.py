@@ -34,6 +34,27 @@ BG_GRID, BG_NEON, BG_WALL_SHADE = 2, 12, 15
 NEON_CYCLE = [(3, 0, 2), (3, 1, 3), (3, 2, 3), (2, 3, 3), (0, 3, 3), (2, 3, 3), (3, 2, 3), (3, 1, 3)]
 GRID_CYCLE = [(0, 1, 2), (0, 1, 2), (0, 1, 3), (0, 2, 3), (0, 1, 3), (0, 1, 2)]
 
+# The title screen's own background palette. White (5) is the font's colour and
+# entries 2 and 12 are the ones that move at run time, as in PALETTE.
+PALETTE_TITLE = [
+    (0, 0, 0),  # 0  black
+    (0, 0, 1),  # 1  navy
+    (0, 1, 2),  # 2  grid line            (pulses at run time)
+    (1, 0, 1),  # 3  dusk purple
+    (0, 3, 3),  # 4  cyan
+    (3, 3, 3),  # 5  white
+    (0, 0, 3),  # 6  blue
+    (0, 1, 3),  # 7  blue, lighter
+    (1, 2, 3),  # 8  sky blue
+    (2, 0, 1),  # 9  crimson
+    (3, 1, 0),  # 10 orange
+    (3, 2, 0),  # 11 amber
+    (3, 0, 2),  # 12 neon                 (cycles at run time)
+    (1, 1, 2),  # 13 slate
+    (1, 3, 0),  # 14 green
+    (2, 1, 2),  # 15 mauve
+]
+
 PALETTE_SPR = [  # sprites: index 0 is transparent
     (0, 0, 0),  # 0  transparent
     (0, 0, 0),  # 1  outline black
@@ -79,9 +100,7 @@ def sms_colour_byte(rgb):
 # --------------------------------------------------------------------------
 # Layout shared by generator and converter
 # --------------------------------------------------------------------------
-GAME_TITLE = "GRIDRIDER"  # working title; change here and rebuild
-TITLE_PROMPT_ROW = 17     # "PRESS BUTTON 1"; blinks at run time
-TITLE_CREDITS = ["HOMEBREW GAME BY", "RETROCODECATS - 2026"]  # under the prompt
+TITLE_PROMPT_ROW = 19     # in resources/manual/title.png: "PRESS BUTTON 1"; blinks at run time
 
 FONT_CHARS = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-!?/'><"
 FONT_TILES = 48  # padded
@@ -105,8 +124,6 @@ HEADINGS = ["SE", "SW", "NW", "NE"]  # +cx, +cy, -cx, -cy
 # Where the ground centre of a cycle sits inside its 16x16 frame.
 SPRITE_ANCHOR = (8, 10)
 
-# Floor cell states; a floor tile index is A*16 + B*4 + C (see gfx_ids.h).
-CELL_VOID, CELL_FLOOR, CELL_PLAYER, CELL_RIVAL = range(4)
 HUD_TILES = 3  # corner, horizontal edge, vertical edge (others by flipping)
 
 # Half-width of each row of a 16x8 iso diamond that tessellates on an 8x8 grid.

@@ -10,6 +10,10 @@ static void animate_palette(void) {
         SMS_setBGPaletteColor(GFX_NEON_INDEX, GfxNeonCycle[AnimNeon]);
         SMS_setSpritePaletteColor(GFX_GLOW_INDEX, GfxGlowCycle[AnimNeon % GFX_GLOW_STEPS]);
     }
+    if (State == ST_TITLE) {                        // the giant cat blinks, twice at times
+        if (Frame == 0 || (Frame == 14 && (Seed & 1))) SMS_setBGPaletteColor(GFX_EYES_INDEX, GFX_EYES_SHUT);
+        else if (Frame == 7 || Frame == 21) SMS_setBGPaletteColor(GFX_EYES_INDEX, GFX_EYES_OPEN);
+    }
     if ((Frame & 15) == 8) {
         if (++AnimGrid == GFX_GRID_STEPS) AnimGrid = 0;
         SMS_setBGPaletteColor(GFX_GRID_INDEX, GfxGridCycle[AnimGrid]);

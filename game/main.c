@@ -158,7 +158,6 @@ void main(void) {
                     SMS_loadTileMap(0, GFX_TITLE_PROMPT_ROW, gfx_title_map_bin + GFX_TITLE_PROMPT_ROW * 64, 64);
                 }
             }
-            draw_riders();
             if (Keys & (PORT_A_KEY_1 | PORT_A_KEY_2)) show_menu();
             break;
 
@@ -214,5 +213,5 @@ void main(void) {
 }
 
 SMS_EMBED_SEGA_ROM_HEADER(9999, 0);
-SMS_EMBED_SDSC_HEADER_AUTO_DATE(0, 9, "RetroCodeCats", "Gridrider",
+SMS_EMBED_SDSC_HEADER_AUTO_DATE(1, 0, "RetroCodeCats", "Gridrider",
                                 "Isometric trail game: 8-level campaign and versus");

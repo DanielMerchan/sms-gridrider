@@ -32,7 +32,7 @@ from sms import (BG_GRID, BG_NEON, CYCLE_SETS, CYCLE_TYPE_NAMES, CYCLE_TYPES,
                  FONT_CHARS, FONT_TILES,
                  GLOW_CYCLE, GRID_CYCLE, HEADINGS, HUD_TILES, NEON_CYCLE,
                  PALETTE_BG, PALETTE_BG_RGB, PALETTE_SPR, PALETTE_SPR_RGB,
-                 RIVAL_INKS, SPR_GLOW, TYPE_COLOURS, SHEET_COLS,
+                 PALETTE_TITLE, RIVAL_INKS, SPR_GLOW, TYPE_COLOURS, SHEET_COLS,
                  SHEET_ROWS, SPRITE_ANCHOR, SPRITE_FRAME, blank,
                  blit, crop, read_png_indexed, sms_colour_byte, write_rgb_png)
 
@@ -259,7 +259,8 @@ def main():
             common_lookup.setdefault(key(variant), (BG_BASE + idx, flag))
 
     # ---- title screen
-    title_img = load("title", 256, 192)
+    title_rgb = [tuple(v * 85 for v in c) for c in PALETTE_TITLE]
+    title_img = load("title", 256, 192, title_rgb)
     title_set = TileSet("title screen", common_lookup)
     title_map = bytearray()
     for tile in tiles_of(title_img):
@@ -283,6 +284,7 @@ def main():
         "gfx_title_sprites.bin": b"".join(encode_tile(t) for t in rider_tiles),
         "gfx_common_tiles.bin": b"".join(encode_tile(t) for t in common),
         "gfx_title_map.bin": bytes(title_map),
+        "gfx_title_pal.bin": bytes(sms_colour_byte(c) for c in PALETTE_TITLE),
         "gfx_bg_pal.bin": bytes(sms_colour_byte(c) for c in PALETTE_BG),
         "gfx_spr_pal.bin": bytes(sms_colour_byte(c) for c in PALETTE_SPR),
     }
@@ -316,7 +318,7 @@ def main():
         print(f"wrote assets/{name}  {len(blob)} bytes")
 
     write_header(sizes, stages, set_names)
-    preview(sheet, common, title_img, [sets[n] for n in set_names])
+    preview(sheet, common, title_img, title_rgb, [sets[n] for n in set_names])
     print(f"title tiles {sizes['title'][0]}")
 
 
@@ -417,6 +419,9 @@ def write_header(sizes, stages, set_names):
     L.append(f"#define GFX_SPRITE_AY           {ay}")
     L.append("")
     L.append(f"#define GFX_TITLE_PROMPT_ROW    {TITLE_PROMPT_ROW}      // PRESS BUTTON 1")
+    L.append("#define GFX_EYES_INDEX          14      // title palette: only the giant cat's eyes use it")
+    L.append(f"#define GFX_EYES_OPEN           0x{sms_colour_byte(PALETTE_TITLE[14]):02X}")
+    L.append(f"#define GFX_EYES_SHUT           0x{sms_colour_byte(PALETTE_TITLE[3]):02X}")
     L.append("// ---- Title / menu riders: load gfx_title_sprites_bin at sprite tile 0.")
     L.append("// A rider is two 8x16 sprites (tile, tile + 2); a beam piece is one.")
     L.append("#define RIDER_BLUE_TILE         0       // rides right; + 4 for the second frame")
@@ -489,7 +494,7 @@ def write_header(sizes, stages, set_names):
     print("wrote gfx_ids.h")
 
 
-def preview(sheet, common, title_img, game_sets):
+def preview(sheet, common, title_img, title_rgb, game_sets):
     game_tiles = [t for ts in game_sets for t in ts.tiles + [[[13] * 8] * 8] * (-len(ts.tiles) % 32)]
     """Contact sheet: sprites, common tiles, arena tile set, title, arenas."""
     pad = 8
@@ -511,12 +516,13 @@ def preview(sheet, common, title_img, game_sets):
         blit(canvas, tile, pad + (i % 32) * 8, y + (i // 32) * 8)
     y += game_rows * 8 + pad
     blit(canvas, title_img, pad, y)
+    title_rows = range(y, y + 192)
     scale = 2
     # Sprites use red at index 15, the background slate; show each correctly.
     split = pad + len(sheet)
     rgb = []
     for yy, row in enumerate(canvas):
-        pal = PALETTE_SPR_RGB if yy < split else PALETTE_BG_RGB
+        pal = PALETTE_SPR_RGB if yy < split else title_rgb if yy in title_rows else PALETTE_BG_RGB
         line = [pal[c] for c in row for _ in range(scale)]
         rgb += [line] * scale
     write_rgb_png(os.path.join(GEN, "contact_sheet.png"), rgb)
