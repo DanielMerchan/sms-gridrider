@@ -55,6 +55,27 @@ PALETTE_TITLE = [
     (2, 1, 2),  # 15 mauve
 ]
 
+# The last screen of the campaign: the two cats' colours. 5 is the font's white and
+# 12 moves at run time.
+PALETTE_ENDING = [
+    (0, 0, 0),
+    (2, 1, 2),
+    (2, 2, 2),
+    (1, 0, 2),
+    (1, 1, 1),
+    (3, 3, 3),
+    (0, 2, 3),
+    (3, 2, 2),
+    (2, 0, 1),
+    (2, 2, 0),
+    (0, 0, 1),
+    (2, 0, 3),
+    (3, 0, 2),
+    (3, 1, 1),
+    (2, 3, 0),
+    (1, 0, 1),
+]
+
 PALETTE_SPR = [  # sprites: index 0 is transparent
     (0, 0, 0),  # 0  transparent
     (0, 0, 0),  # 1  outline black
@@ -106,10 +127,10 @@ FONT_CHARS = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-!?/'><"
 FONT_TILES = 48  # padded
 
 # Sprite sheet: 16x16 frames, 8 per row.
-# The first CYCLE_SETS rows are sets: row = group * CYCLE_TYPES + type. Group 0
-# is player 1's cycles (blue), 1 the same cycles for player 2, 2 the machines the
-# CPU rides; groups 1 and 2 are drawn in orange and recoloured by palette. The 8
-# frames in a row are anim_frame * 4 + heading. The last row holds the crash frames.
+# The first CYCLE_SETS rows are sets: row = group * CYCLE_TYPES + type. Group 0 is
+# the machines in player 1's blue, group 1 the same in orange, recoloured by palette
+# for everybody else. The 8 frames in a row are anim_frame * 4 + heading. The last
+# row holds the crash frames.
 # VRAM holds only the frame each cycle is showing.
 # (middle, light) sprite entries of rivals 1..3 when there are several. Rival 3
 # borrows the blue highlight and the metal: player 1 then does without them.
@@ -117,7 +138,7 @@ RIVAL_INKS = [(6, 7), (8, 9), (14, 11)]
 SPRITE_FRAME = 16
 SHEET_COLS = 8
 CYCLE_TYPES = 5
-CYCLE_SETS = 3 * CYCLE_TYPES   # blue cycles, rival-coloured cycles, CPU machines
+CYCLE_SETS = 2 * CYCLE_TYPES
 CYCLE_TYPE_NAMES = ["STRIKER", "SPRINTER", "PHANTOM", "PULSER", "SHIFTER"]
 SHEET_ROWS = CYCLE_SETS + 1
 HEADINGS = ["SE", "SW", "NW", "NE"]  # +cx, +cy, -cx, -cy

@@ -10,6 +10,7 @@
 #define GFX_SET_B_TILE          58      // load gfx_<screen>_tiles_b here
 #define GFX_TITLE_HAS_B         1
 // Arena tile sets (ArenaDef.set): load both parts (part b may be empty).
+#define GFX_ENDING_HAS_B        1
 typedef struct {
     const unsigned char *a, *b;
     unsigned int a_size, b_size;
@@ -68,11 +69,11 @@ static const unsigned char TypeColours[5][4] = {
 
 // ---- Sprites: 16x16 frames, two 8x16 sprites each (4 tiles per frame)
 // gfx_cycles<n>_bin hold every cycle type: type * GFX_CYCLE_SET_BYTES +
-// (anim * 4 + heading) * 128 bytes. n: 0 player 1, 1 player 2, 2 CPU (the only
-// rival), 3..5 CPU slot 1..3 of several, 6 player 1 against several.
-#define GFX_CYCLE_ARTS          7
-static const unsigned char * const CycleArt[7] = { gfx_cycles0_bin, gfx_cycles1_bin, gfx_cycles2_bin, gfx_cycles3_bin, gfx_cycles4_bin, gfx_cycles5_bin, gfx_cycles6_bin };
-static const unsigned char CycleArtBank[7] = { gfx_cycles0_bin_bank, gfx_cycles1_bin_bank, gfx_cycles2_bin_bank, gfx_cycles3_bin_bank, gfx_cycles4_bin_bank, gfx_cycles5_bin_bank, gfx_cycles6_bin_bank };
+// (anim * 4 + heading) * 128 bytes. n: 0 player 1, 1 the other rider when there
+// is only one, 2..4 rival slot 1..3 of several, 5 player 1 against three.
+#define GFX_CYCLE_ARTS          6
+static const unsigned char * const CycleArt[6] = { gfx_cycles0_bin, gfx_cycles1_bin, gfx_cycles2_bin, gfx_cycles3_bin, gfx_cycles4_bin, gfx_cycles5_bin };
+static const unsigned char CycleArtBank[6] = { gfx_cycles0_bin_bank, gfx_cycles1_bin_bank, gfx_cycles2_bin_bank, gfx_cycles3_bin_bank, gfx_cycles4_bin_bank, gfx_cycles5_bin_bank };
 // VRAM holds one frame per cycle, at tile slot * 4.
 // gfx_sprite_tiles_bin (crash, marker, meters) goes to GFX_CRASH_TILE.
 #define GFX_CYCLE_TYPES         5
@@ -100,14 +101,13 @@ static const unsigned char CycleArtBank[7] = { gfx_cycles0_bin_bank, gfx_cycles1
 // ---- Menu: all background tiles, drawn in blue. Entries 6..8 are the hue, 2 is
 // white; with the sprite palette set to a copy of the background's but for the
 // hue, the same picture shows a rival's colour.
-// Pictures (gfx_menu_pic<n>_bin): the five cycles, then the CPU's machines for
-// the types after the first. Maps: one per entry of Arenas[].
+// Pictures (gfx_menu_pic<n>_bin): one a type. Maps: one per entry of Arenas[].
 #define GFX_PIC_W               9
 #define GFX_PIC_H               7
 #define GFX_MAP_W               8
 #define GFX_MAP_H               4
-static const unsigned char * const MenuPic[9] = { gfx_menu_pic0_bin, gfx_menu_pic1_bin, gfx_menu_pic2_bin, gfx_menu_pic3_bin, gfx_menu_pic4_bin, gfx_menu_pic5_bin, gfx_menu_pic6_bin, gfx_menu_pic7_bin, gfx_menu_pic8_bin };
-static const unsigned char MenuPicBank[9] = { gfx_menu_pic0_bin_bank, gfx_menu_pic1_bin_bank, gfx_menu_pic2_bin_bank, gfx_menu_pic3_bin_bank, gfx_menu_pic4_bin_bank, gfx_menu_pic5_bin_bank, gfx_menu_pic6_bin_bank, gfx_menu_pic7_bin_bank, gfx_menu_pic8_bin_bank };
+static const unsigned char * const MenuPic[5] = { gfx_menu_pic0_bin, gfx_menu_pic1_bin, gfx_menu_pic2_bin, gfx_menu_pic3_bin, gfx_menu_pic4_bin };
+static const unsigned char MenuPicBank[5] = { gfx_menu_pic0_bin_bank, gfx_menu_pic1_bin_bank, gfx_menu_pic2_bin_bank, gfx_menu_pic3_bin_bank, gfx_menu_pic4_bin_bank };
 static const unsigned char * const MenuMap[15] = { gfx_menu_map0_bin, gfx_menu_map1_bin, gfx_menu_map2_bin, gfx_menu_map3_bin, gfx_menu_map4_bin, gfx_menu_map5_bin, gfx_menu_map6_bin, gfx_menu_map7_bin, gfx_menu_map8_bin, gfx_menu_map9_bin, gfx_menu_map10_bin, gfx_menu_map11_bin, gfx_menu_map13_bin, gfx_menu_map12_bin, gfx_menu_map7_bin };
 static const unsigned char MenuMapBank[15] = { gfx_menu_map0_bin_bank, gfx_menu_map1_bin_bank, gfx_menu_map2_bin_bank, gfx_menu_map3_bin_bank, gfx_menu_map4_bin_bank, gfx_menu_map5_bin_bank, gfx_menu_map6_bin_bank, gfx_menu_map7_bin_bank, gfx_menu_map8_bin_bank, gfx_menu_map9_bin_bank, gfx_menu_map10_bin_bank, gfx_menu_map11_bin_bank, gfx_menu_map13_bin_bank, gfx_menu_map12_bin_bank, gfx_menu_map7_bin_bank };
 // gfx_menu_bits_bin: a pip that is lit, one that is not, then a sample of each

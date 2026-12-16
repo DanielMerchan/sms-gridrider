@@ -34,7 +34,7 @@ from sms import (BG_GRID, BG_NEON, CYCLE_SETS, CYCLE_TYPE_NAMES, CYCLE_TYPES,
                  FONT_CHARS, FONT_TILES,
                  GLOW_CYCLE, GRID_CYCLE, HEADINGS, HUD_TILES, NEON_CYCLE,
                  PALETTE_BG, PALETTE_BG_RGB, PALETTE_SPR, PALETTE_SPR_RGB,
-                 PALETTE_TITLE, RIVAL_INKS, SPR_GLOW, TYPE_COLOURS, SHEET_COLS,
+                 PALETTE_ENDING, PALETTE_TITLE, RIVAL_INKS, SPR_GLOW, TYPE_COLOURS, SHEET_COLS,
                  SHEET_ROWS, SPRITE_ANCHOR, SPRITE_FRAME, blank,
                  blit, crop, read_png_indexed, sms_colour_byte, write_rgb_png)
 
@@ -73,12 +73,11 @@ def inks(slot):
 # gfx_cycles<n>.bin: (group of rows in the sprite sheet, recolouring)
 CYCLE_ART = [
     (0, {}),                  # 0: player 1
-    (1, {}),                  # 1: player 2
-    (2, {}),                  # 2: CPU machine, the only rival
-    (2, inks(1)),             # 3: CPU machines, several rivals: slot + 2
-    (2, inks(2)),
-    (2, inks(3)),
-    (0, {14: 12, 11: 10}),    # 6: player 1 against several
+    (1, {}),                  # 1: the other rider, when there is only one
+    (1, inks(1)),             # 2: one of several rivals: slot + 1
+    (1, inks(2)),
+    (1, inks(3)),
+    (0, {14: 12, 11: 10}),    # 5: player 1 against three
 ]
 
 
@@ -173,7 +172,7 @@ class TileSet:
         return a, b
 
 
-MENU_PICTURES, MENU_PIC_W, MENU_PIC_H = 9, 9, 7      # resources/manual/menu_riders.png, in tiles
+MENU_PICTURES, MENU_PIC_W, MENU_PIC_H = 5, 9, 7      # resources/manual/menu_riders.png, in tiles
 MENU_SAMPLE_W = 8
 
 
@@ -307,6 +306,11 @@ def main():
         e = title_set.entry(tile)
         title_map += bytes((e & 0xFF, e >> 8))
 
+    # ---- the last screen of the campaign
+    ending_img = load("ending", 256, 192, [tuple(v * 85 for v in c) for c in PALETTE_ENDING])
+    ending_set = TileSet("ending screen", common_lookup)
+    ending_map = b"".join(bytes((e & 0xFF, e >> 8)) for e in map(ending_set.entry, tiles_of(ending_img)))
+
     # ---- arenas
     data = arenas.build()
     # The arenas together need far more tiles than fit in VRAM, so they are
@@ -324,6 +328,8 @@ def main():
         "gfx_menu_bits.bin": b"".join(encode_tile(t) for t in menu_bits()),
         "gfx_common_tiles.bin": b"".join(encode_tile(t) for t in common),
         "gfx_title_map.bin": bytes(title_map),
+        "gfx_ending_map.bin": ending_map,
+        "gfx_ending_pal.bin": bytes(sms_colour_byte(c) for c in PALETTE_ENDING),
         "gfx_title_pal.bin": bytes(sms_colour_byte(c) for c in PALETTE_TITLE),
         "gfx_bg_pal.bin": bytes(sms_colour_byte(c) for c in PALETTE_BG),
         "gfx_spr_pal.bin": bytes(sms_colour_byte(c) for c in PALETTE_SPR),
@@ -351,9 +357,9 @@ def main():
         info += words(off for _, off in s["classes"]) + words(s["words"])
         outputs[f"stage_{n}_info.bin"] = info
     sizes = {}
-    for label, ts in [("title", title_set)] + [(n, sets[n]) for n in set_names]:
+    for label, ts in [("title", title_set), ("ending", ending_set)] + [(n, sets[n]) for n in set_names]:
         a, b = ts.bins()
-        stem = "gfx_title_tiles" if label == "title" else "set_" + label
+        stem = f"gfx_{label}_tiles" if label in ("title", "ending") else "set_" + label
         outputs[stem + "_a.bin"] = a
         if b:
             outputs[stem + "_b.bin"] = b
@@ -365,7 +371,7 @@ def main():
 
     write_header(sizes, stages, set_names, menu_maps)
     preview(sheet, common, title_img, title_rgb, [sets[n] for n in set_names])
-    print(f"title tiles {sizes['title'][0]}")
+    print(f"title tiles {sizes['title'][0]}, ending tiles {sizes['ending'][0]}")
 
 
 def c_rows(values, per_row, fmt="{}"):
@@ -388,6 +394,7 @@ def write_header(sizes, stages, set_names, menu_maps):
     L.append(f"#define GFX_SET_B_TILE          {SET_B_BASE}      // load gfx_<screen>_tiles_b here")
     L.append(f"#define GFX_TITLE_HAS_B         {int(sizes['title'][1])}")
     L.append("// Arena tile sets (ArenaDef.set): load both parts (part b may be empty).")
+    L.append(f"#define GFX_ENDING_HAS_B        {int(sizes['ending'][1])}")
     L.append("typedef struct {")
     L.append("    const unsigned char *a, *b;")
     L.append("    unsigned int a_size, b_size;")
@@ -439,8 +446,8 @@ def write_header(sizes, stages, set_names, menu_maps):
     L.append("")
     L.append("// ---- Sprites: 16x16 frames, two 8x16 sprites each (4 tiles per frame)")
     L.append("// gfx_cycles<n>_bin hold every cycle type: type * GFX_CYCLE_SET_BYTES +")
-    L.append("// (anim * 4 + heading) * 128 bytes. n: 0 player 1, 1 player 2, 2 CPU (the only")
-    L.append("// rival), 3..5 CPU slot 1..3 of several, 6 player 1 against several.")
+    L.append("// (anim * 4 + heading) * 128 bytes. n: 0 player 1, 1 the other rider when there")
+    L.append("// is only one, 2..4 rival slot 1..3 of several, 5 player 1 against three.")
     L.append(f"#define GFX_CYCLE_ARTS          {len(CYCLE_ART)}")
     row = lambda suffix: ", ".join(f"gfx_cycles{n}_bin{suffix}" for n in range(len(CYCLE_ART)))
     L.append(f"static const unsigned char * const CycleArt[{len(CYCLE_ART)}] = {{ {row('')} }};")
@@ -472,8 +479,7 @@ def write_header(sizes, stages, set_names, menu_maps):
     L.append("// ---- Menu: all background tiles, drawn in blue. Entries 6..8 are the hue, 2 is")
     L.append("// white; with the sprite palette set to a copy of the background's but for the")
     L.append("// hue, the same picture shows a rival's colour.")
-    L.append("// Pictures (gfx_menu_pic<n>_bin): the five cycles, then the CPU's machines for")
-    L.append("// the types after the first. Maps: one per entry of Arenas[].")
+    L.append("// Pictures (gfx_menu_pic<n>_bin): one a type. Maps: one per entry of Arenas[].")
     L.append(f"#define GFX_PIC_W               {MENU_PIC_W}")
     L.append(f"#define GFX_PIC_H               {MENU_PIC_H}")
     L.append("#define GFX_MAP_W               8")

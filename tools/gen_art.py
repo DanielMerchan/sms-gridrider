@@ -33,20 +33,14 @@ RAMPS = {
 OUTLINE = 1
 
 
-def cycle_model(body, frame, kind=0):
-    """Voxel model of a light cycle: two big wheels in line with glowing rims,
-    a slim arched body between them and a canopy hump for the rider.
+def cycle_model(body, frame):
+    """Voxel model of the striker, a light cycle: two big wheels in line with
+    lit rims, a slim arched body between them and a glass canopy for the rider.
     x: -5..5 along the bike (front = +x), y: -2..2 across, z: 0.. up.
     Kept bold on purpose: at 16x16 pixels fine detail turns to noise.
-
-    kind: 0 striker (glass canopy), 1 sprinter (long nose, tail fin),
-          2 phantom (glass body), 3 pulser (glowing wheels and hump),
-          4 shifter (side wings).
     """
     vox = {}
     hi = body + "_hi"
-    rim = "glow" if kind == 3 else hi
-    shell = "glass" if kind == 2 else body
     spokes = ((-1, 2), (1, 2)) if frame == 0 else ((0, 1), (0, 3))
     for cx in (-3, 3):                       # thin wheels: lit rim, dark disc, hub
         for dx in range(-2, 3):
@@ -54,47 +48,37 @@ def cycle_model(body, frame, kind=0):
                 r2 = dx * dx + (z - 2) * (z - 2)
                 if r2 > 5:
                     continue
-                mat = rim if r2 >= 4 else "tyre"
+                mat = hi if r2 >= 4 else "tyre"
                 if (dx, z) == (0, 2):
                     mat = "hub"
                 elif (dx, z) in spokes:
-                    mat = "hub" if kind == 3 else "tyre_hi"
+                    mat = "tyre_hi"
                 vox[(cx + dx, 0, z)] = mat
     for x in range(-2, 3):                   # slim frame joining the wheels
-        vox[(x, 0, 3)] = shell
-        vox[(x, 0, 4)] = shell
+        vox[(x, 0, 3)] = body
+        vox[(x, 0, 4)] = body
     for x in (-1, 0, 1):                     # wider shoulders: the rider's fairing
         for y in (-1, 1):
-            vox[(x, y, 4)] = shell
+            vox[(x, y, 4)] = body
     for x in range(-3, 4):                   # spine
         vox[(x, 0, 5)] = hi
-    hump = {0: "glass", 1: hi, 2: "glass", 3: "glow", 4: "glass"}[kind]
-    if kind != 1:                            # rider canopy
-        for x in (-1, 0, 1):
-            vox[(x, 0, 6)] = hump
-    if kind == 1:                            # low and long, with a tail fin
-        for pos in ((-4, 0, 5), (-5, 0, 5), (-5, 0, 6), (-5, 0, 7), (-4, 0, 6), (4, 0, 5)):
-            vox[pos] = hi
-        vox[(1, 0, 6)] = "glass"
-    if kind == 4:                            # stubby wings for the side-jump
-        for y in (-2, 2):
-            vox[(0, y, 4)] = hi
-            vox[(-1, y, 4)] = "glow"
+    for x in (-1, 0, 1):                     # canopy
+        vox[(x, 0, 6)] = "glass"
     vox[(5, 0, 3)] = "glow"                  # headlight
     vox[(-5, 0, 3)] = "tail"
     return vox
 
 
-def enemy_model(body, frame, kind):
-    """What the CPU rides: other machines than the player's light cycles, in
-    the same voxels and materials. Same kinds (and behaviour) as the cycles.
+def machine_model(body, frame, kind):
+    """The five machines, for players and CPU alike, in the same voxels and
+    materials.
 
     0 striker: a light cycle, the classic duel     1 sprinter: a low dart with twin fins
     2 phantom: a hovering saucer                   3 pulser: a tank
     4 shifter: a four-legged hopper
     """
     if kind == 0:
-        return cycle_model(body, frame, 0)
+        return cycle_model(body, frame)
     vox = {}
     hi = body + "_hi"
 
@@ -159,7 +143,7 @@ def enemy_model(body, frame, kind):
 SUPERSAMPLE = 4
 
 
-def render_cycle(body, heading, frame, kind=0, model=cycle_model):
+def render_machine(body, heading, frame, kind):
     """Rasterise the voxel model in 2:1 dimetric with a depth buffer at
     SUPERSAMPLE x resolution, then reduce each pixel to its dominant colour.
     heading: 0=SE 1=SW 2=NW 3=NE.
@@ -170,7 +154,7 @@ def render_cycle(body, heading, frame, kind=0, model=cycle_model):
     n = SPRITE_FRAME * ss
     ax, ay = SPRITE_ANCHOR
     world = {}
-    for (mx, my, z), mat in model(body, frame, kind).items():
+    for (mx, my, z), mat in machine_model(body, frame, kind).items():
         wx, wy = [(mx, my), (-my, mx), (-mx, -my), (my, -mx)][heading]
         world[(wx, wy, z)] = mat
     depth = [[None] * n for _ in range(n)]
@@ -268,13 +252,12 @@ def render_crash(step):
 
 def sprite_sheet():
     sheet = blank(SHEET_COLS * SPRITE_FRAME, SHEET_ROWS * SPRITE_FRAME)
-    for group, (body, model) in enumerate((("player", cycle_model), ("rival", cycle_model),
-                                           ("rival", enemy_model))):
+    for group, body in enumerate(("player", "rival")):
         for kind in range(CYCLE_TYPES):
             row = group * CYCLE_TYPES + kind
             for frame in range(2):
                 for heading in range(4):
-                    blit(sheet, render_cycle(body, heading, frame, kind, model),
+                    blit(sheet, render_machine(body, heading, frame, kind),
                          (frame * 4 + heading) * SPRITE_FRAME, row * SPRITE_FRAME)
     for step in range(4):
         blit(sheet, render_crash(step), step * SPRITE_FRAME, (SHEET_ROWS - 1) * SPRITE_FRAME)

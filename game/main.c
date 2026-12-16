@@ -97,12 +97,13 @@ void main(void) {
     OptArena = AUTOTEST_LEVEL;
 #endif
     start_match();
+#elif defined(AUTOEND)
+    show_ending(AUTOEND);
 #elif defined(AUTOMENU)
     MenuRow = AUTOMENU;                             // AUTOTEST=menu<row>: 0-2 campaign, 3 versus, 4 against the CPU
     OptVersus = AUTOMENU > 2;
     OptCpu = AUTOMENU > 3;
     if (OptVersus) MenuRow = 2;
-    Reached = LEVEL_COUNT - 1;
     show_menu();
 #else
     show_title();
@@ -126,7 +127,7 @@ void main(void) {
 #endif
         apply_scroll();
         UNSAFE_SMS_copySpritestoSAT();
-        if (State >= ST_READY) {
+        if (State >= ST_READY && State != ST_END) {
             upload_frames(NumCyc, 0);
             SMS_mapROMBank(Ar->info_bank);           // its place during a round
         } else if (State == ST_MENU) {
@@ -201,6 +202,12 @@ void main(void) {
             camera_update(0);
             draw_cycles();
             if (--StateTimer == 0) end_round();
+            break;
+
+        case ST_END:
+            if (StateTimer) {
+                if (--StateTimer == 0) music_play(SONG_TITLE);
+            } else if (Keys & (PORT_A_KEY_1 | PORT_A_KEY_2)) show_menu();
             break;
 
         case ST_OVER:

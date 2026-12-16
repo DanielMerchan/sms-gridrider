@@ -23,9 +23,9 @@ emulator capture.*
 
 | Mode | Players | What happens |
 |------|---------|--------------|
-| **Campaign** | 1 | 8 levels on big 32x32 arenas, about four screens in area: the view scrolls to follow your cycle. Each level sets the arena and the rivals you face (1 to 3 of them, of different types). You pick your own cycle. 3 lives; crash and you replay the level. The menu lets you start again from any level reached since switch-on. |
+| **Campaign** | 1 | 8 levels on big 32x32 arenas, about four screens in area: the view scrolls to follow your cycle. Each level sets the arena and the rivals you face (1 to 3 of them, of different types). You pick your own machine and the level to start from. 3 lives; crash and you replay the level. |
 | **VS CPU** | 1 | The versus game below against a CPU rival you choose. |
-| **2P Versus** | 2 | Both players pick a cycle and one of the 16x16 arenas, which fit on one screen so both players are always in view. The survivor of each round scores; first to 5 wins. A double crash is a draw. |
+| **2P Versus** | 2 | Both players pick a machine and one of the 16x16 arenas, which fit on one screen so both players are always in view. The survivor of each round scores; first to 5 wins. A double crash is a draw. |
 
 Every cycle starts in front of a door in one of the two far walls (a lit pad
 on top of the wall with a doorway below it) and rides out into the arena:
@@ -37,28 +37,30 @@ diamond of its colour on the screen edge, in its direction. The level, arena nam
 are shown over the picture while the round is waiting to start (READY!) and
 when the game ends, and are taken away during play.
 
-### Cycle types
+### Machines
 
-| Cycle | Speed | Trail |
-|-------|-------|-------|
-| STRIKER | normal | solid |
-| SPRINTER | fast | solid |
-| PHANTOM | a little faster than normal | fades: only the last 20 cells stay |
-| PULSER | a little faster than normal | dashed: every third cell is left open |
-| SHIFTER | normal | solid, but it can side-jump: one cell forward and one sideways in a single move, keeping its heading |
+Five machines, for players and CPU alike. Player 1 is always blue; everybody else
+wears the colour of the machine, the same for its trail.
+
+| Type | Machine | Speed | Trail | Colour |
+|------|---------|-------|-------|--------|
+| STRIKER | light cycle | normal | solid | orange |
+| SPRINTER | dart | fast | solid | red |
+| PHANTOM | saucer | a little faster than normal | fades: only the last 20 cells stay | violet |
+| PULSER | tank | a little faster than normal | dashed: every third cell is left open | green |
+| SHIFTER | hopper | normal | solid, but it can side-jump: one cell forward and one sideways in a single move, keeping its heading | pink |
 
 ### CPU rivals
 
-Players ride light cycles. The CPU also brings other machines, each with its own
-colour (the same for the machine and its trail) and its own temperament:
+Each type has a temperament when the CPU rides it:
 
-| Type | Machine | Colour | How it plays |
-|------|---------|--------|--------------|
-| STRIKER | light cycle | orange | comes straight for you |
-| SPRINTER | dart | red | heads for a point in front of you, and boosts to cut you off |
-| PHANTOM | saucer | violet | minds its own business until you are near, then cuts in |
-| PULSER | tank | green | never hunts: hugs walls and trails and waits for your mistake |
-| SHIFTER | hopper | pink | comes for you, jumping over what is in the way |
+| Type | How it plays |
+|------|--------------|
+| STRIKER | comes straight for you |
+| SPRINTER | heads for a point in front of you, and boosts to cut you off |
+| PHANTOM | minds its own business until you are near, then cuts in |
+| PULSER | never hunts: hugs walls and trails and waits for your mistake |
+| SHIFTER | comes for you, jumping over what is in the way |
 
 They hunt more keenly level by level (`hunt` in `Levels[]`).
 
@@ -111,8 +113,8 @@ half of a cell applies at once; later than that it applies at the next cell.
 
 The console's Pause button stops and resumes the game.
 
-The menu's top line chooses the game. The campaign then asks for your cycle and the
-level; versus asks for both riders and the arena. What the pad is changing is
+The menu's top line chooses the game. The campaign then asks for your machine and
+the level, any of the eight; versus asks for both riders and the arena. What the pad is changing is
 yellow, between arrows.
 
 Player 1 uses controller 1, player 2 uses controller 2. In Emulicious the keys
@@ -189,9 +191,9 @@ Images must use the palettes in `tools/sms.py`: 16 colours for the
 background (font, HUD, arenas), another 16 for the title screen and 16 for
 sprites.
 
-The cycles and the CPU's machines are small voxel models rasterised with a depth
+The machines are small voxel models rasterised with a depth
 buffer at 4x resolution and reduced to 16x16 pixels (`cycle_model` and
-`enemy_model` in `gen_art.py`). Their colours are palette entries set when a
+`machine_model` in `gen_art.py`). Their colours are palette entries set when a
 round starts (`TYPE_COLOURS` in `sms.py`).
 
 To add an arena, add an entry to `ARENAS` in `tools/arenas.py` and rebuild:
@@ -278,7 +280,10 @@ of its own, loaded only while it is shown: 310 tiles, with the sky and the floor
 made of a few that repeat. What moves costs only palette entries: the ears and
 the grid pulse, and the giant cat blinks. The prompt blinks too.
 
-The menu shows what you are choosing: a picture of the cycle with its speed and a
+Clearing level 8 brings up a last picture, RetroCodeCats' two cats
+(`resources/manual/ending.png`), made like the title screen. `AUTOTEST=end` shows it.
+
+The menu shows what you are choosing: a picture of the machine with its speed and a
 sample of its trail, a small map of the arena and the rivals of the level; in
 versus, both riders face to face. The pictures (`resources/manual/menu_riders.png`)
 are background tiles drawn in blue. A tile can use either of the console's two

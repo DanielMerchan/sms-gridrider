@@ -139,14 +139,14 @@ static void load_cycle_sprites(void) {
     SMS_mapROMBank(gfx_markers_bin_bank);
     SMS_loadTiles(gfx_markers_bin + (several ? GFX_MARKER_BYTES : 0), GFX_MARKER_TILE, GFX_MARKER_BYTES);
     if (several) {
-        set_art(0, NumCyc > 3 ? 6 : 0, CycType[0]);
+        set_art(0, NumCyc > 3 ? 5 : 0, CycType[0]);
         for (i = 1; i < NumCyc; i++) {
-            set_art(i, i + 2, CycType[i]);
+            set_art(i, i + 1, CycType[i]);
             set_slot_colour(i, CycType[i]);
         }
     } else {
         set_art(0, 0, CycType[0]);
-        set_art(1, OptVersus && !OptCpu ? 1 : 2, CycType[1]);
+        set_art(1, 1, CycType[1]);
         set_rival_colour(CycType[1]);
     }
 }

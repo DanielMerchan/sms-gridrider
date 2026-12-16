@@ -22,9 +22,34 @@ static void show_title(void) {
     State = ST_TITLE;
 }
 
+// The campaign is won: the two cats, and their thanks. whole: it was played
+// from the first level.
+static void show_ending(unsigned char whole) {
+    SMS_displayOff();
+    hide_sprites();
+    camera_reset();
+    TilesLoaded = 0xFF;
+    SMS_mapROMBank(gfx_ending_pal_bin_bank);
+    SMS_loadBGPalette(gfx_ending_pal_bin);
+    SMS_mapROMBank(gfx_ending_tiles_a_bin_bank);
+    SMS_loadTiles(gfx_ending_tiles_a_bin, GFX_SET_A_TILE, gfx_ending_tiles_a_bin_size);
+#if GFX_ENDING_HAS_B
+    SMS_mapROMBank(gfx_ending_tiles_b_bin_bank);
+    SMS_loadTiles(gfx_ending_tiles_b_bin, GFX_SET_B_TILE, gfx_ending_tiles_b_bin_size);
+#endif
+    SMS_mapROMBank(gfx_ending_map_bin_bank);
+    SMS_loadTileMap(0, 0, gfx_ending_map_bin, gfx_ending_map_bin_size);
+    print_centred(18, whole ? "YOU RULE THE GRID" : "NOW PLAY IT FROM LEVEL 1!");
+    music_stop();
+    music_play(SONG_WIN);
+    SMS_displayOn();
+    State = ST_END;
+    StateTimer = 90;                                // the buttons wait for a moment
+}
+
 // ---- menu
 // Along the top, the three games. Under them, in the campaign, a picture of
-// your cycle with its speed and trail, then the level with its map and the
+// your machine with its speed and trail, then the level with its map and the
 // rivals waiting there; in versus, both riders face to face over the arena.
 // What the pad changes is yellow, between arrows.
 #define ROW_GAME   0
@@ -131,9 +156,7 @@ static void draw_p1(void) {
 // the background's with another hue (and yellow for the chosen text).
 static void draw_p2(void) {
     const unsigned char *tone = TypeColours[OptType[1]];
-    unsigned char pic = OptType[1];
-    if (OptCpu && pic) pic += GFX_CYCLE_TYPES - 1;  // the CPU rides machines of its own
-    load_picture(pic, MENU_PIC2_TILE);
+    load_picture(OptType[1], MENU_PIC2_TILE);
     SMS_setSpritePaletteColor(6, tone[0]);
     SMS_setSpritePaletteColor(7, tone[1]);
     SMS_setSpritePaletteColor(8, tone[2]);
@@ -157,7 +180,7 @@ static void draw_level(void) {
     TextAttr = 0;
     NumCyc = lv->count;                             // the rivals: sprites 0..2
     for (i = 0; i < NumCyc; i++) {
-        set_art(i, i + 3, lv->type[i]);
+        set_art(i, i + 2, lv->type[i]);
         set_slot_colour(i + 1, lv->type[i]);
     }
 }
@@ -216,7 +239,7 @@ static void show_menu(void) {
         put_picture(12, 15, GFX_MAP_W, GFX_MAP_H, MENU_MAP_TILE, 0);
         print_at(5, 17, "ARENA");
     } else {
-        print_at(14, 3, "YOUR CYCLE");
+        print_at(14, 3, "YOUR MACHINE");
         print_at(16, 7, "SPEED");
         print_at(16, 9, "TRAIL");
         menu_line(12);
@@ -265,8 +288,8 @@ static void update_menu(void) {
             show_menu();                            // another layout
             return;
         case ROW_LEVEL:
-            if (step > 0) OptLevel = OptLevel == Reached ? 0 : OptLevel + 1;
-            else          OptLevel = OptLevel ? OptLevel - 1 : Reached;
+            if (step > 0) OptLevel = OptLevel == LEVEL_COUNT - 1 ? 0 : OptLevel + 1;
+            else          OptLevel = OptLevel ? OptLevel - 1 : LEVEL_COUNT - 1;
             break;
         case ROW_P1:
             OptType[0] = (OptType[0] + GFX_CYCLE_TYPES + step) % GFX_CYCLE_TYPES;
@@ -317,10 +340,13 @@ static void end_round(void) {
     if (CycAlive[0]) {
         if (++Level_ == LEVEL_COUNT) {
             Level_--;
+#ifdef AUTOTEST
+            match_over("ALL LEVELS CLEAR!", 1);
+#else
+            show_ending(OptLevel == 0);
             OptLevel = 0;
-            match_over("ALL LEVELS CLEAR! - PRESS 1", 1);
+#endif
         } else {
-            if (Level_ > Reached) Reached = Level_;
             start_round();
         }
     } else {

@@ -79,7 +79,7 @@ def compose(name, cycles, cam, size=(256, 192), blank=8):
                 for px, ch in enumerate(line):
                     plot(mx + px, my + py, 0 if ch == "." else inks(colour).get(int(ch), int(ch)))
             continue
-        group, ink = CYCLE_ART[colour + 2 if colour else 0]
+        group, ink = CYCLE_ART[colour + 1 if colour else 0]
         row = group * CYCLE_TYPES + kind
         for py in range(SPRITE_FRAME):
             for px in range(SPRITE_FRAME):

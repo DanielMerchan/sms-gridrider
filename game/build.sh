@@ -8,6 +8,7 @@
 #   AUTOTEST=v3 build.sh     self-playing 2P versus on arena index 3
 #   AUTOTEST=menu build.sh   boot straight into the menu
 #   AUTOTEST=menu3 build.sh  the same, in versus (menu4: against the CPU)
+#   AUTOTEST=end build.sh    the screen for finishing the campaign
 # EXTRA="-DFORCE_PAL" adds defines to any build (this one: 50 Hz timing).
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -33,7 +34,9 @@ for rel in bank*.rel; do
 done
 
 DEFS=()
-if [ "${AUTOTEST#menu}" != "$AUTOTEST" ]; then
+if [ "$AUTOTEST" = end ]; then
+    DEFS=(-DAUTOEND=1)
+elif [ "${AUTOTEST#menu}" != "$AUTOTEST" ]; then
     row="${AUTOTEST#menu}"
     DEFS=(-DAUTOMENU="${row:-0}")
 elif [ "${AUTOTEST#v}" != "$AUTOTEST" ]; then

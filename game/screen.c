@@ -15,7 +15,7 @@ static void animate_palette(void) {
         if (Frame == 0 || (Frame == 14 && (Seed & 1))) SMS_setBGPaletteColor(GFX_EYES_INDEX, GFX_EYES_SHUT);
         else if (Frame == 7 || Frame == 21) SMS_setBGPaletteColor(GFX_EYES_INDEX, GFX_EYES_OPEN);
     }
-    if ((Frame & 15) == 8 && State != ST_MENU) {    // the menu uses that entry as white
+    if ((Frame & 15) == 8 && State != ST_MENU && State != ST_END) {     // (these use that entry otherwise)
         if (++AnimGrid == GFX_GRID_STEPS) AnimGrid = 0;
         SMS_setBGPaletteColor(GFX_GRID_INDEX, GfxGridCycle[AnimGrid]);
     }

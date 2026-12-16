@@ -22,6 +22,7 @@
 #define ST_PLAY   3
 #define ST_CRASH  4
 #define ST_OVER   5
+#define ST_END    6      // the campaign's last screen
 
 #define TRAIL_SOLID  0      // stays for the whole round
 #define TRAIL_FADE   1      // only the last `len` cells remain
@@ -86,7 +87,6 @@ __sfr __at 0x7E VCount;                             // scanline being drawn
 static unsigned char OptVersus;                     // versus: one-screen arena, first to WIN_SCORE
 static unsigned char OptCpu;                        // versus against the CPU instead of player 2
 static unsigned char OptLevel;                      // campaign: level to start from
-static unsigned char Reached;                       // highest level got to since switch-on
 static unsigned char OptArena;                      // versus only
 static unsigned char OptType[2];                    // player 1, player 2
 static unsigned char MenuRow;
