@@ -4,6 +4,8 @@
 // a pit, a trail or another cycle and you crash.
 //   CAMPAIGN   1 player, 8 levels; each level sets the arena and the CPU
 //              cycles (1 to 3 of them, of different types). 3 lives.
+//              Boost energy comes back fastest beside walls and trails.
+//   VS CPU     the versus game below, against a CPU cycle.
 //   2P VERSUS  both players pick a cycle and an arena; first to 5 rounds.
 //
 //
@@ -32,7 +34,44 @@
 #include "cycles.c"      // rounds, steering, CPU cycles, movement and cycle sprites
 #include "menus.c"       // title screen, menu, and what happens when a round or match ends
 
+// The console's Pause button: everything stops until it is pressed again.
+static void pause_game(void) {
+    unsigned char c;
+    for (c = 0; c < 4; c++) psg_vol(c, 15);
+    clear_row(PAUSE_ROW);
+    print_centred(PAUSE_ROW, "PAUSED");
+    SMS_resetPauseRequest();
+    while (!SMS_queryPauseRequested()) SMS_waitForVBlank();
+    SMS_resetPauseRequest();
+    SMS_waitForVBlank();
+    restore_row(PAUSE_ROW);
+#ifdef AUTOTEST
+    LastTick = Ticks;
+#endif
+}
+
+// 50 Hz console? The line counter is 8 bits for 262 or 313 lines, so it jumps
+// back once below the picture: to 0xD5 at 60 Hz, to 0xBA at 50 Hz. (SMSlib.lib
+// is built without its own detection.)
+static unsigned char is_pal(void) {
+    unsigned char now, before;
+    SMS_waitForVBlank();
+    now = VCount;
+    do {
+        before = now;
+        now = VCount;
+    } while (now >= before);
+    return now < 0xD0;
+}
+
 void main(void) {
+#ifdef AUTOTEST
+    // Fill the free RAM between the variables and the stack with a pattern;
+    // what is missing from it later is how deep the stack has been. (The top
+    // 64 bytes are left alone: this function is using them.)
+    unsigned char *free = (unsigned char *)0xDB00;
+    do *free++ = 0xA5; while (free != (unsigned char *)0xDFB0);
+#endif
     SMS_displayOff();
     sfx_init();
     TilesLoaded = 0xFF;
@@ -42,6 +81,11 @@ void main(void) {
     SMS_loadBGPalette(gfx_bg_pal_bin);
     SMS_mapROMBank(gfx_spr_pal_bin_bank);
     SMS_loadSpritePalette(gfx_spr_pal_bin);
+#ifdef FORCE_PAL
+    Pal = 1;
+#else
+    Pal = is_pal();
+#endif
     SMS_mapROMBank(gfx_common_tiles_bin_bank);
     SMS_loadTiles(gfx_common_tiles_bin, GFX_BG_TILE_BASE, gfx_common_tiles_bin_size);
     Seed = 0xACE1;
@@ -64,23 +108,41 @@ void main(void) {
     for (;;) {
 #ifdef AUTOTEST
         EndLine = VCount;
-        if (State == ST_PLAY && EndLine < 0xC0 && EndLine > EndLineMax) EndLineMax = EndLine;
 #endif
         SMS_waitForVBlank();
 #ifdef AUTOTEST
         if (State == ST_PLAY) {
             PlayFrames++;
             if ((unsigned char)(Ticks - LastTick) > 1) Overruns++;
+            else if (EndLine < 0xC0) {
+                LineSum += EndLine;
+                if (EndLine > EndLineMax) EndLineMax = EndLine;
+            }
         }
         LastTick = Ticks;
 #endif
         apply_scroll();
         UNSAFE_SMS_copySpritestoSAT();
+        if (State >= ST_READY) {
+            upload_frames(NumCyc, 0);
+            SMS_mapROMBank(Ar->info_bank);           // its place during a round
+        } else if (State == ST_MENU) {
+            upload_frames(2, MENU_CYCLE_TILE);
+        }
         flush_pending();
         SMS_initSprites();
         animate_palette();
+        // On a 50 Hz console every fifth frame does the work of two, so the
+        // game and the music keep their 60 Hz speed.
+        ExtraStep = 0;
+        if (Pal && ++PalTick == 5) { PalTick = 0; ExtraStep = 1; }
         sfx_frame();
         music_frame();
+        if (ExtraStep) { sfx_frame(); music_frame(); }
+        if (SMS_queryPauseRequested()) {
+            if (State == ST_PLAY) pause_game();
+            else SMS_resetPauseRequest();
+        }
         Keys = SMS_getKeysPressed();
         Held = SMS_getKeysStatus();
         Frame++;
@@ -118,6 +180,7 @@ void main(void) {
         case ST_PLAY:
             read_inputs();
             update_cycles();
+            if (ExtraStep && !round_decided()) update_cycles();
             CHK(1);
             if (round_decided()) {
                 music_stop();
@@ -151,5 +214,5 @@ void main(void) {
 }
 
 SMS_EMBED_SEGA_ROM_HEADER(9999, 0);
-SMS_EMBED_SDSC_HEADER_AUTO_DATE(1, 0, "Daniel Merchan", "Gridrider",
-                                "Isometric trail game: 8-level campaign and 2P versus");
+SMS_EMBED_SDSC_HEADER_AUTO_DATE(0, 9, "RetroCodeCats", "Gridrider",
+                                "Isometric trail game: 8-level campaign and versus");

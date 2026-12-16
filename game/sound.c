@@ -70,8 +70,9 @@ static void music_play(unsigned char song) {
 static void music_frame(void) {
     static const unsigned char baseAtt[3] = { 4, 3, 6 };
     static const unsigned char decay[3] = { 2, 3, 3 };          // higher = slower
-    unsigned char c, code, att, alive = 0;
+    static unsigned char c, code, att, alive;
     if (!Mus) return;
+    alive = 0;
 
     if (MusTick == 0) {
         for (c = 0; c < 4; c++) {

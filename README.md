@@ -3,14 +3,15 @@
 An isometric trail game for the **Sega Master System**, written in C with
 [devkitSMS](https://github.com/sverx/devkitSMS) and SDCC.
 
-Cycles race over a walled grid and each one leaves a trail behind it. Touch a
-wall, a pit, a trail or another cycle and you crash. Outlast everyone else.
+Riders race over a walled grid and each one leaves a trail behind it. Touch a
+wall, a pit, a trail or another rider and you crash. Outlast everyone else: five
+kinds of rival, each with its own machine, colour and temper, or a friend.
 
 Gridrider is inspired by **Zona 0** (Topo Soft, 1991), my favourite game as a
 child on the Amstrad CPC. It is a tribute written from scratch, not a port: see
 [Credits](#credits).
 
-![Level 7: Fortress, three CPU cycles; the diamond on the right edge marks one that is off the screen](resources/screenshot.png)
+![Level 6: Fortress, against a tank and a hopper; the diamond on the right edge marks the one that is off the screen](resources/screenshot.png)
 
 ![Title screen](resources/title.png)
 
@@ -22,7 +23,8 @@ emulator capture.*
 
 | Mode | Players | What happens |
 |------|---------|--------------|
-| **Campaign** | 1 | 8 levels on big 32x32 arenas, about four screens in area: the view scrolls to follow your cycle. Each level sets the arena and the CPU cycles you face (1 to 3 of them, of different types). You pick your own cycle. 3 lives; crash and you replay the level. |
+| **Campaign** | 1 | 8 levels on big 32x32 arenas, about four screens in area: the view scrolls to follow your cycle. Each level sets the arena and the rivals you face (1 to 3 of them, of different types). You pick your own cycle. 3 lives; crash and you replay the level. The menu lets you start again from any level reached since switch-on. |
+| **VS CPU** | 1 | The versus game below against a CPU rival you choose. |
 | **2P Versus** | 2 | Both players pick a cycle and one of the 16x16 arenas, which fit on one screen so both players are always in view. The survivor of each round scores; first to 5 wins. A double crash is a draw. |
 
 Every cycle starts in front of a door in one of the two far walls (a lit pad
@@ -30,8 +32,8 @@ on top of the wall with a doorway below it) and rides out into the arena:
 player 1 from the left wall, player 2 or the first CPU cycle from the right
 wall, and any further CPU cycles from a second door on each.
 
-In the campaign a CPU cycle that is off the screen is shown as a small orange
-diamond on the screen edge, in its direction. The level, arena name and lives
+In the campaign a CPU cycle that is off the screen is shown as a small
+diamond of its colour on the screen edge, in its direction. The level, arena name and lives
 are shown over the picture while the round is waiting to start (READY!) and
 when the game ends, and are taken away during play.
 
@@ -45,18 +47,40 @@ when the game ends, and are taken away during play.
 | PULSER | a little faster than normal | dashed: every third cell is left open |
 | SHIFTER | normal | solid, but it can side-jump: one cell forward and one sideways in a single move, keeping its heading |
 
+### CPU rivals
+
+Players ride light cycles. The CPU also brings other machines, each with its own
+colour (the same for the machine and its trail) and its own temperament:
+
+| Type | Machine | Colour | How it plays |
+|------|---------|--------|--------------|
+| STRIKER | light cycle | orange | comes straight for you |
+| SPRINTER | dart | red | heads for a point in front of you, and boosts to cut you off |
+| PHANTOM | saucer | violet | minds its own business until you are near, then cuts in |
+| PULSER | tank | green | never hunts: hugs walls and trails and waits for your mistake |
+| SHIFTER | hopper | pink | comes for you, jumping over what is in the way |
+
+They hunt more keenly level by level (`hunt` in `Levels[]`).
+
+### Boost
+
+Holding button 1 nearly doubles your speed and burns the energy shown by the
+meter at the bottom left: a full one lasts about a second and a half. Every
+cell gives a little back, and about seven times as much with a wall or any
+trail right beside you. Run it dry and it blinks until it has recovered.
+
 ### Campaign levels
 
-| # | Arena | CPU cycles |
-|---|-------|------------|
+| # | Arena | Rivals |
+|---|-------|--------|
 | 1 | Open | Striker |
 | 2 | Pillars | Pulser |
 | 3 | Pits | Striker, Shifter |
 | 4 | Cross | Phantom, Striker |
 | 5 | Gates | Sprinter, Pulser |
-| 6 | Bridges | Shifter, Phantom |
-| 7 | Fortress | Striker, Pulser, Shifter |
-| 8 | Open | Sprinter, Phantom, Shifter |
+| 6 | Fortress | Shifter, Pulser |
+| 7 | Bridges | Striker, Pulser, Shifter |
+| 8 | Open | Sprinter, Phantom, Striker |
 
 The campaign uses the big version of each arena. Levels are a table at the
 top of `game/common.h` (`Levels[]`), so they are easy to reorder or extend.
@@ -67,7 +91,7 @@ top of `game/common.h` (`Levels[]`), so they are easy to reorder or extend.
 |-------|-------------|-------------|
 | D-pad up / down | move between rows | steer |
 | D-pad left / right | change the value | steer |
-| Button 1 | start | hold to speed up |
+| Button 1 | start | hold to boost |
 | Button 2 | start | Shifter only: hold it and press an arrow to side-jump to that side instead of turning |
 
 The grid is drawn at 45 degrees, so a cycle always rides along a diagonal.
@@ -85,11 +109,10 @@ its own trail, so the arrow opposite to its heading does nothing, and neither
 does the arrow for the way it is already going. A turn pressed in the first
 half of a cell applies at once; later than that it applies at the next cell.
 
-Holding button 1 makes the cycle take two steps a frame instead of one, which
-is nearly twice its speed. CPU cycles do not boost.
+The console's Pause button stops and resumes the game.
 
 The menu lists only what applies to the chosen game: the campaign asks for
-your cycle; versus also asks for player 2's cycle and the arena. The chosen
+the level and your cycle; versus asks for both cycles and the arena. The chosen
 row is yellow and the line under the list explains it.
 
 Player 1 uses controller 1, player 2 uses controller 2. In Emulicious the keys
@@ -111,6 +134,10 @@ You need:
 ./game/build.sh run    # same, then opens it in Emulicious
 ```
 
+A build takes about 40 seconds, most of it the compiler looking for a better use
+of the processor's registers; `QUICK=1 ./game/build.sh` skips that and takes 11,
+for a slightly slower game.
+
 The linker prints "Conflicting sdcc options" warnings because `SMSlib.lib` was
 built with an older SDCC; the script filters them out and checks that the ROM
 was produced.
@@ -122,6 +149,7 @@ AUTOTEST=6 ./game/build.sh run     # self-playing campaign from level 7 (index i
 AUTOTEST=v3 ./game/build.sh run    # self-playing 2P versus on arena 3
 AUTOTEST=menu ./game/build.sh run  # boot straight into the menu
 AUTOTEST=menu3 ./game/build.sh run # the same, in versus with row 3 chosen
+EXTRA=-DFORCE_PAL ./game/build.sh run  # 50 Hz timing on any console
 ```
 
 ## Project layout
@@ -160,8 +188,10 @@ All art is original and drawn procedurally by `tools/gen_art.py` and
 Images must use the palettes in `tools/sms.py`: 16 colours for the
 background (font, HUD, title, arenas) and a separate 16 for sprites.
 
-The cycles are small voxel models rasterised with a depth buffer at 4x
-resolution and reduced to 16x16 pixels, one set per cycle type and colour.
+The cycles and the CPU's machines are small voxel models rasterised with a depth
+buffer at 4x resolution and reduced to 16x16 pixels (`cycle_model` and
+`enemy_model` in `gen_art.py`). Their colours are palette entries set when a
+round starts (`TYPE_COLOURS` in `sms.py`).
 
 To add an arena, add an entry to `ARENAS` in `tools/arenas.py` and rebuild:
 pick `SMALL` (16x16, one screen, offered in versus) or `BIG` (32x32,
@@ -179,16 +209,19 @@ so walls with real height cannot be composed at run time. Instead:
   pits, the slab under the near edges) as raised prisms, back to front.
 - Every 8x8 screen tile is then described as a **class**: its fixed scenery
   pixels plus the pixels of up to three floor cells that show through.
-- A floor cell is floor, player-1 trail or CPU / player-2 trail, so a class
-  with *k* live cells needs 3^k tiles. Classes and tiles are deduplicated
-  across all arenas (currently 120 classes). Small and big arenas each load
-  their own tile set, since only one size is on screen at a time (currently
-  313 and 305 tiles of 315 available).
+- A floor cell is floor or somebody's trail. Against one rival that is 3
+  states, so a class with *k* live cells needs 3^k tiles; with two or three
+  rivals, each with its own trail colour, 4^k or 5^k. That many tiles only fit
+  because each of those levels loads a tile set of its own
+  (`STAGES` in `arenas.py`).
+- In levels 4 to 7 even that is not enough (339 tiles of room), so the tool
+  approximates the rarest pictures: where the trails of two *different rivals*
+  touch, mostly right against a block or a pit, the seam between their colours
+  is not exact. The build prints how many.
 - At run time the game keeps, for every tile of the arena, its index into
-  the table of tile pictures (`World[]` in `game/common.h`, `ArenaClassTiles`
-  in `gfx_ids.h`). When a cell changes state, the 2 or 4 tiles that show it
-  move by a fixed amount in that table, so drawing a trail costs a few
-  additions per tile.
+  the table of tile pictures (`World[]` in `game/common.h`). When a cell changes
+  state, the 2 or 4 tiles that show it move by a fixed amount in that table, so
+  drawing a trail costs a few additions per tile.
 
 ## Scrolling
 
@@ -205,8 +238,9 @@ screen are blanked while scrolling (a standard Master System technique): the
 tilemap is exactly as wide as the screen, and that strip hides the column
 being replaced.
 
-Arena data lives in banked ROM (`assets/arena_*.bin`): the starting tilemap,
-the class of every tile and the cell grid. The ROM is 144 KB of a 256 KB image.
+Arena data lives in banked ROM: the class of every tile and the tables of tile
+pictures (`assets/stage_*.bin`) and the cell grid (`assets/arena_*.bin`). The
+game fills about 190 KB of a 256 KB ROM.
 
 The CPU cycles plan their next move a few frames before they reach a cell,
 each on a different frame, so that several of them never have to look around
@@ -220,7 +254,8 @@ walls and pylons cycle through magenta and cyan, the floor grid breathes, and
 the cycles' lights flicker. It costs no tiles and almost no CPU time.
 
 Title and arena tile sets share the same VRAM slots and are loaded when their
-screen is shown. Only the cycle sprites in use are loaded for each level.
+screen is shown. Video memory holds only the frame each rider is showing: the next
+one is copied during VBlank when it turns or its wheels move.
 
 ## Sound and music
 
@@ -244,14 +279,14 @@ on those screens.
 
 ## Limits and known gaps
 
+- Not tried on a real console yet.
+
 - The music is simple three-voice PSG with plucked envelopes and a noise
   drum track; sound effects briefly cut the third voice and the drums.
 - Versus arenas are limited to one screen: there is one camera, so two
   players could not both stay in view on a scrolling arena.
-- With three CPU cycles a frame now and then takes longer than 1/60 s (about
-  1 frame in 100 in a self-playing test), which shows as a very brief hitch.
-- With three or four cycles on screen the cycles lose their two-frame
-  animation, because VRAM only has room for one frame each.
+- With three CPU cycles a frame now and then takes longer than 1/60 s (fewer
+  than 1 in 100 in a self-playing test), which shows as a very brief hitch.
 - Cycles are always drawn in front of walls and blocks, even when they are
   behind one.
 - A crashed CPU cycle's trail stays on the grid.
@@ -279,7 +314,7 @@ Made by **RetroCodeCats**: two cats and one unpaid programmer.
 
 ## Licence
 
-The game's code, tools and art are by Daniel Merchan Garcia, under the
+The game's code, tools and art are by RetroCodeCats, under the
 [MIT licence](LICENSE).
 
 Bundled third-party files keep their own licences:

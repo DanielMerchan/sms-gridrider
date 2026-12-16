@@ -87,10 +87,81 @@ def cycle_model(body, frame, kind=0):
     return vox
 
 
+def enemy_model(body, frame, kind):
+    """What the CPU rides: other machines than the player's light cycles, in
+    the same voxels and materials. Same kinds (and behaviour) as the cycles.
+
+    0 striker: a light cycle, the classic duel     1 sprinter: a low dart with twin fins
+    2 phantom: a hovering saucer                   3 pulser: a tank
+    4 shifter: a four-legged hopper
+    """
+    if kind == 0:
+        return cycle_model(body, frame, 0)
+    vox = {}
+    hi = body + "_hi"
+
+    def box(x0, x1, y0, y1, z0, z1, mat):
+        for x in range(x0, x1 + 1):
+            for y in range(y0, y1 + 1):
+                for z in range(z0, z1 + 1):
+                    vox[(x, y, z)] = mat
+
+    if kind == 1:
+        box(-4, 1, -2, 2, 1, 1, body)            # a wedge: wide tail, pointed nose
+        box(2, 3, -1, 1, 1, 1, body)
+        box(4, 5, 0, 0, 1, 1, hi)
+        box(-4, -1, -1, 1, 2, 2, hi)
+        box(0, 1, 0, 0, 2, 2, "glass")
+        for y in (-2, 2):                        # fins
+            box(-4, -3, y, y, 2, 3, hi)
+            vox[(-4, y, 4)] = hi
+        for y in (-1, 1):                        # jets
+            vox[(-5, y, 1)] = "glow" if frame else "tail"
+    elif kind == 2:
+        for x in range(-4, 5):
+            for y in range(-4, 5):
+                r2 = x * x + y * y
+                if r2 <= 18:
+                    vox[(x, y, 3)] = hi if r2 <= 10 else body
+                if r2 <= 5:
+                    vox[(x, y, 2)] = "glow"      # it floats on light
+                if r2 <= 2:
+                    vox[(x, y, 4)] = "glass"
+        vox[(0, 0, 5)] = "glass"
+        for k, (x, y) in enumerate(((4, 0), (0, 4), (-4, 0), (0, -4))):
+            vox[(x, y, 3)] = "glow" if (k + frame) % 2 else "hub"
+    elif kind == 3:
+        for y in (-3, 3):                        # tracks
+            box(-3, 3, y, y, 0, 2, "tyre")
+            for x in range(-3, 4):
+                if (x + frame) % 2:
+                    vox[(x, y, 2)] = "tyre_hi"
+                    vox[(x, y, 0)] = "tyre_hi"
+        box(-3, 3, -2, 2, 1, 2, body)            # hull, turret, gun
+        box(-2, 1, -1, 1, 3, 4, hi)
+        vox[(-1, 0, 5)] = "glass"
+        box(2, 5, 0, 0, 4, 4, "hub")
+        vox[(-4, -1, 2)] = vox[(-4, 1, 2)] = "tail"
+    else:
+        for x, y in ((3, 3), (3, -3), (-3, 3), (-3, -3)):     # feet and legs
+            up = int((x * y > 0) == bool(frame))              # two of them off the ground
+            vox[(x, y, up)] = "hub"
+            vox[(x, y, up + 1)] = "tyre_hi"
+            vox[(x - (1 if x > 0 else -1), y - (1 if y > 0 else -1), 3)] = hi
+            vox[(x, y, 3)] = hi
+        box(-2, 2, -1, 1, 3, 4, body)
+        box(-1, 1, -2, 2, 3, 3, body)
+        box(-1, 1, -1, 1, 5, 5, hi)
+        box(1, 2, 0, 0, 5, 5, "glass")
+        vox[(3, 0, 4)] = "glow"
+        vox[(-3, 0, 4)] = "tail"
+    return vox
+
+
 SUPERSAMPLE = 4
 
 
-def render_cycle(body, heading, frame, kind=0):
+def render_cycle(body, heading, frame, kind=0, model=cycle_model):
     """Rasterise the voxel model in 2:1 dimetric with a depth buffer at
     SUPERSAMPLE x resolution, then reduce each pixel to its dominant colour.
     heading: 0=SE 1=SW 2=NW 3=NE.
@@ -101,7 +172,7 @@ def render_cycle(body, heading, frame, kind=0):
     n = SPRITE_FRAME * ss
     ax, ay = SPRITE_ANCHOR
     world = {}
-    for (mx, my, z), mat in cycle_model(body, frame, kind).items():
+    for (mx, my, z), mat in model(body, frame, kind).items():
         wx, wy = [(mx, my), (-my, mx), (-mx, -my), (my, -mx)][heading]
         world[(wx, wy, z)] = mat
     depth = [[None] * n for _ in range(n)]
@@ -193,6 +264,13 @@ def render_side(body, frame, facing):
     return outline(img)
 
 
+def final_colours(img):
+    """The renderer works with yellow as 14 and the blue highlight as 5 (its
+    tie-breaks depend on the numbers); the palette has them the other way."""
+    swap = {5: 14, 14: 5}
+    return [[swap.get(c, c) for c in row] for row in img]
+
+
 def title_sprite_sheet():
     """Riders for the title and menu: blue rides right, orange rides left,
     two animation frames each, then an 8x16 light-beam piece (solid, fading)
@@ -209,7 +287,7 @@ def title_sprite_sheet():
                 fade = x if facing > 0 else 7 - x         # thins out away from the bike
                 if (row == 11 and fade >= 2) or (fade >= 5) or (fade >= 3 and (x + row) % 2):
                     sheet[row][x0 + 8 + x] = col
-    return sheet
+    return final_colours(sheet)
 
 
 def outline(img):
@@ -239,22 +317,23 @@ def render_crash(step):
             if hole or rng.random() < step * 0.18:
                 continue
             t = d / (radius + 0.01)
-            img[y][x] = 12 if t < 0.35 else (14 if t < 0.6 else (7 if t < 0.85 else 15))
+            img[y][x] = 12 if t < 0.35 else (14 if t < 0.75 else 15)
     return img
 
 
 def sprite_sheet():
     sheet = blank(SHEET_COLS * SPRITE_FRAME, SHEET_ROWS * SPRITE_FRAME)
-    for colour, body in enumerate(("player", "rival")):
+    for group, (body, model) in enumerate((("player", cycle_model), ("rival", cycle_model),
+                                           ("rival", enemy_model))):
         for kind in range(CYCLE_TYPES):
-            row = colour * CYCLE_TYPES + kind
+            row = group * CYCLE_TYPES + kind
             for frame in range(2):
                 for heading in range(4):
-                    blit(sheet, render_cycle(body, heading, frame, kind),
+                    blit(sheet, render_cycle(body, heading, frame, kind, model),
                          (frame * 4 + heading) * SPRITE_FRAME, row * SPRITE_FRAME)
     for step in range(4):
         blit(sheet, render_crash(step), step * SPRITE_FRAME, (SHEET_ROWS - 1) * SPRITE_FRAME)
-    return sheet
+    return final_colours(sheet)
 
 
 # ----------------------------------------------------------------- floor ---

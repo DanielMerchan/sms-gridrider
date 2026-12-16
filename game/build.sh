@@ -8,6 +8,7 @@
 #   AUTOTEST=v3 build.sh     self-playing 2P versus on arena index 3
 #   AUTOTEST=menu build.sh   boot straight into the menu
 #   AUTOTEST=menu3 build.sh  the same, in versus with row 3 chosen (rows 0-3)
+# EXTRA="-DFORCE_PAL" adds defines to any build (this one: 50 Hz timing).
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
@@ -27,7 +28,8 @@ BANK_ARGS=()
 for rel in bank*.rel; do
     n="${rel#bank}"; n="${n%.rel}"
     echo "#include \"bank$n.h\"" >> banks.h
-    BANK_ARGS+=("-Wl-b_BANK$n=0x${n}8000")
+    # The file name counts in decimal, the address needs hexadecimal.
+    BANK_ARGS+=("-Wl-b_BANK$n=$(printf '0x%X8000' "$n")")
 done
 
 DEFS=()
@@ -40,7 +42,11 @@ elif [ -n "$AUTOTEST" ]; then
     DEFS=(-DAUTOTEST -DAUTOTEST_LEVEL="$AUTOTEST")
 fi
 
-sdcc -c -mz80 --opt-code-speed "${DEFS[@]}" ../main.c
+# --max-allocs-per-node: let the compiler search longer for a good use of the
+# registers (the default is 3000). About 7 % less time a frame and 700 bytes
+# less code, for a build of 40 seconds instead of 11. QUICK=1 skips it.
+[ -n "$QUICK" ] || DEFS+=(--max-allocs-per-node 50000)
+sdcc -c -mz80 --opt-code-speed "${DEFS[@]}" $EXTRA ../main.c
 # SMSlib.lib was built with an older SDCC, so the linker prints "Conflicting
 # sdcc options" and exits non-zero. Tolerate it and check for the output.
 set +e

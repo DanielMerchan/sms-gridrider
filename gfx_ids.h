@@ -3,22 +3,27 @@
 #define GFX_IDS_H
 
 // ---- VRAM layout (SPRITEMODE_TALL, SMS_useFirstHalfTilesforSprites(1))
-// 0..81 sprites, 82..255 screen set part B, 256.. font + hud, then screen set part A
-#define GFX_SPRITE_TILE_COUNT   82
+// 0..57 sprites, 58..255 screen set part B, 256.. font + hud, then screen set part A
+#define GFX_SPRITE_TILE_COUNT   58
 #define GFX_BG_TILE_BASE        256
 #define GFX_SET_A_TILE          307     // load gfx_<screen>_tiles_a here
-#define GFX_SET_B_TILE          82      // load gfx_<screen>_tiles_b here
+#define GFX_SET_B_TILE          58      // load gfx_<screen>_tiles_b here
 #define GFX_TITLE_HAS_B         0
-// The arena tiles come in one set per arena size (ArenaDef.size): load both
-// parts of ArenaTileSets[size] (part b may be empty).
+// Arena tile sets (ArenaDef.set): load both parts (part b may be empty).
 typedef struct {
     const unsigned char *a, *b;
     unsigned int a_size, b_size;
     unsigned char a_bank, b_bank;
 } ArenaTileSet;
-static const ArenaTileSet ArenaTileSets[2] = {
-    { gfx_game0_tiles_a_bin, gfx_game0_tiles_b_bin, gfx_game0_tiles_a_bin_size, gfx_game0_tiles_b_bin_size, gfx_game0_tiles_a_bin_bank, gfx_game0_tiles_b_bin_bank },
-    { gfx_game1_tiles_a_bin, gfx_game1_tiles_b_bin, gfx_game1_tiles_a_bin_size, gfx_game1_tiles_b_bin_size, gfx_game1_tiles_a_bin_bank, gfx_game1_tiles_b_bin_bank },
+static const ArenaTileSet ArenaTileSets[8] = {
+    { set_small_a_bin, set_small_b_bin, set_small_a_bin_size, set_small_b_bin_size, set_small_a_bin_bank, set_small_b_bin_bank },
+    { set_big_a_bin, set_big_b_bin, set_big_a_bin_size, set_big_b_bin_size, set_big_a_bin_bank, set_big_b_bin_bank },
+    { set_pits2_a_bin, set_pits2_b_bin, set_pits2_a_bin_size, set_pits2_b_bin_size, set_pits2_a_bin_bank, set_pits2_b_bin_bank },
+    { set_cross2_a_bin, set_cross2_b_bin, set_cross2_a_bin_size, set_cross2_b_bin_size, set_cross2_a_bin_bank, set_cross2_b_bin_bank },
+    { set_gates2_a_bin, set_gates2_b_bin, set_gates2_a_bin_size, set_gates2_b_bin_size, set_gates2_a_bin_bank, set_gates2_b_bin_bank },
+    { set_fortress2_a_bin, set_fortress2_b_bin, set_fortress2_a_bin_size, set_fortress2_b_bin_size, set_fortress2_a_bin_bank, set_fortress2_b_bin_bank },
+    { set_bridges3_a_bin, set_bridges3_b_bin, set_bridges3_a_bin_size, set_bridges3_b_bin_size, set_bridges3_a_bin_bank, set_bridges3_b_bin_bank },
+    { set_open3_a_bin, set_open3_b_bin, set_open3_a_bin_size, set_open3_b_bin_size, set_open3_a_bin_bank, set_open3_b_bin_bank },
 };
 
 // ---- Palette animation: write GfxXxxCycle[step] to the palette entry
@@ -32,13 +37,27 @@ static const unsigned char GfxGridCycle[6] = { 0x24, 0x24, 0x34, 0x38, 0x34, 0x2
 #define GFX_GLOW_STEPS         4
 static const unsigned char GfxGlowCycle[4] = { 0x3C, 0x3E, 0x3F, 0x3E };
 
+// ---- Colour of a rival (palette bytes), by cycle type: dark, middle, light,
+// highlight. One rival: the bike is sprite entries GFX_RIVAL_INDEX..+3, the
+// trail (first three) background entries GFX_TRAIL2_INDEX..+2. Several: the
+// bike of slot s has middle and light at RivalInks[s - 1], its trail is middle
+// at background entry GFX_TRAIL2_INDEX + s - 1.
+#define GFX_RIVAL_INDEX         6
+#define GFX_TRAIL2_INDEX        9
+static const unsigned char RivalInks[3][2] = { { 6, 7 }, { 8, 9 }, { 14, 11 } };
+static const unsigned char TypeColours[5][4] = {
+    { 0x06, 0x0B, 0x1F, 0x2F },
+    { 0x01, 0x03, 0x17, 0x2B },
+    { 0x21, 0x32, 0x36, 0x3B },
+    { 0x04, 0x08, 0x1D, 0x2E },
+    { 0x12, 0x23, 0x37, 0x3B },
+};
+
 // ---- Common background tiles (absolute VRAM indices)
 #define TILE_FONT               256
 #define GFX_FONT_CHARS          " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-!?/'><"
 // The font is colour 5. Drawn with TILE_USE_SPRITE_PALETTE it takes sprite
-// colour 5 instead, which the menu sets to GFX_TEXT_HILITE for the chosen row.
-#define GFX_TEXT_INDEX          5
-#define GFX_TEXT_HILITE         0x0F
+// colour 5 instead: yellow, used for the menu's chosen row.
 #define TILE_BLANK              256
 #define TILE_DIGIT_0            257
 #define TILE_LETTER_A           267
@@ -47,29 +66,29 @@ static const unsigned char GfxGlowCycle[4] = { 0x3C, 0x3E, 0x3F, 0x3E };
 #define TILE_HUD_EDGE_V         306      // left; TILE_FLIPPED_X for right
 
 // ---- Sprites: 16x16 frames, two 8x16 sprites each (4 tiles per frame)
-// gfx_sprite_tiles_bin holds every cycle set; copy the ones in use into VRAM:
-//   set = colour * GFX_CYCLE_TYPES + type   (colour 0 = player 1, 1 = player 2 / CPU)
-// A set is 8 frames (anim * 4 + heading), GFX_CYCLE_SET_BYTES long. With two
-// cycles load whole sets at tiles 0 and 32; with up to four, load only the
-// first half of each (GFX_CYCLE_HALF_BYTES, one anim frame) at tiles 0, 16, 32, 48.
-// Crash frames always go to tile 64.
+// gfx_cycles<n>_bin hold every cycle type: type * GFX_CYCLE_SET_BYTES +
+// (anim * 4 + heading) * 128 bytes. n: 0 player 1, 1 player 2, 2 CPU (the only
+// rival), 3..5 CPU slot 1..3 of several, 6 player 1 against several.
+#define GFX_CYCLE_ARTS          7
+static const unsigned char * const CycleArt[7] = { gfx_cycles0_bin, gfx_cycles1_bin, gfx_cycles2_bin, gfx_cycles3_bin, gfx_cycles4_bin, gfx_cycles5_bin, gfx_cycles6_bin };
+static const unsigned char CycleArtBank[7] = { gfx_cycles0_bin_bank, gfx_cycles1_bin_bank, gfx_cycles2_bin_bank, gfx_cycles3_bin_bank, gfx_cycles4_bin_bank, gfx_cycles5_bin_bank, gfx_cycles6_bin_bank };
+// VRAM holds one frame per cycle, at tile slot * 4.
+// gfx_sprite_tiles_bin (crash, marker, meters) goes to GFX_CRASH_TILE.
 #define GFX_CYCLE_TYPES         5
 #define GFX_CYCLE_SET_BYTES     1024
-#define GFX_CYCLE_HALF_BYTES    512
-#define GFX_CRASH_OFFSET        10240
-#define GFX_CRASH_BYTES         512
-// Marker for a rival that is off the screen: one 8x16 sprite, the diamond is
-// 7x7 pixels at its top left. Load GFX_MARKER_BYTES at tile GFX_MARKER_TILE.
-#define GFX_MARKER_OFFSET       10752
-#define GFX_MARKER_BYTES        64
-#define GFX_MARKER_TILE         80
+#define GFX_CRASH_TILE          16      // 4 frames
+// Markers for rivals that are off the screen: one 8x16 sprite per rival slot,
+// the diamond is 7x7 pixels at its top left. gfx_markers_bin has three for a
+// lone rival's colours, then three for several.
+#define GFX_MARKER_BYTES        192
+#define GFX_MARKER_TILE         32
+// Boost meter piece: 8x16 sprite, tile + bars * 2 (bars 0..4).
+#define GFX_METER_TILE          38
+#define GFX_METER2_TILE         48      // player 2's
 // Cycle types: 0=STRIKER, 1=SPRINTER, 2=PHANTOM, 3=PULSER, 4=SHIFTER
 // Headings: 0=SE, 1=SW, 2=NW, 3=NE
-#define SPRFRAME_PLAYER         0       // + anim (0..1) * 4 + heading
-#define SPRFRAME_RIVAL          8
-#define SPRFRAME_CRASH          16      // + step (0..3)
-// A frame is two 8x16 sprites: tile frame * 4 at (x - AX, y - AY) and tile
-// frame * 4 + 2 at (x - AX + 8, y - AY), where (x, y) is the cell centre.
+// A frame is two 8x16 sprites: tile n at (x - AX, y - AY) and tile
+// n + 2 at (x - AX + 8, y - AY), where (x, y) is the cell centre.
 #define GFX_SPRITE_AX           8
 #define GFX_SPRITE_AY           10
 
@@ -89,14 +108,14 @@ static const unsigned char GfxGlowCycle[4] = { 0x3C, 0x3E, 0x3F, 0x3E };
 // World tile (tx, ty) shows parts of up to three cells:
 //   tx even: A = (u=tx,   v=2ty), B = (u=tx+1, v=2ty-1), C = (u=tx+1, v=2ty+1)
 //   tx odd:  A = (u=tx+1, v=2ty), B = (u=tx,   v=2ty-1), C = (u=tx,   v=2ty+1)
-// Its picture is ArenaClassTiles[offset + a * ma + b * mb + c * mc], where
-// class = map[ty * w + tx] gives offset and the multipliers, and a, b, c are
-// the states (0..2) of the cells. A multiplier of 0 means that cell does not
-// show in the tile. Classes below ARENA_STATIC_CLASSES show no cell at all.
-// The game keeps that index for every world tile in RAM (starting from the
-// arena's 'tiles' data, all cells empty), and when a cell changes state it
-// adds (new - old) * multiplier to the 2 or 4 tiles that show the cell.
-#define ARENA_COUNT             14
+// Its picture is tiles[offset + a * ma + b * mb + c * mc], where
+// class = map[ty * w + tx] gives offset and the multipliers, and a, b, c are the
+// states of the cells: 0 floor, 1 player 1's trail, 1 + s that of rival s.
+// A multiplier of 0 means that cell does not show in the tile.
+// The game keeps that index for every world tile in RAM, and when a cell
+// changes state it adds (new - old) * multiplier to the 2 or 4 tiles that
+// show the cell.
+#define ARENA_COUNT             15
 #define ARENA_SMALL_COUNT       7
 #define ARENA_STRIDE            32
 #define ARENA_MAX_N             32
@@ -105,138 +124,35 @@ static const unsigned char GfxGlowCycle[4] = { 0x3C, 0x3E, 0x3F, 0x3E };
 #define ARENA_ROW_TOP           3       // small arenas: first row below the HUD
 #define ARENA_ROWS              19
 #define CELL_FLOOR              0
-#define CELL_TRAIL_P1           1
-#define CELL_TRAIL_P2           2
-#define CELL_WALL               3
-#define ARENA_STATIC_CLASSES    72
-static const unsigned char ArenaClassMa[120] = {
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 3, 0, 3, 9, 9, 3, 0, 3, 3, 0, 3, 3, 9, 9, 3, 3, 3, 0, 0, 3, 0, 0,
-    3, 3, 0, 0, 3, 3, 0, 0, 3, 3, 0, 0, 0, 0, 3, 0, 0, 3, 0, 0, 1, 1, 0, 0,
-};
-static const unsigned char ArenaClassMb[120] = {
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 3, 0, 1, 1, 1, 1, 1, 1, 3, 3, 1, 1, 0, 0, 0, 0, 3, 3,
-    1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 3, 3, 0, 1, 0, 3, 3, 0, 0, 0, 0, 0, 0, 0,
-};
-static const unsigned char ArenaClassMc[120] = {
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1,
-    0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1,
-};
-// One table per arena size; pictures that size never shows are 0.
-static const unsigned int ArenaClassTiles[2][468] = {
-  {
-    0x0100, 0x0133, 0x0134, 0x0135, 0x0136, 0x0137, 0x0138, 0x0139, 0x013A, 0x013B, 0x013C, 0x033A,
-    0x0339, 0x013D, 0x013E, 0x013F, 0x0140, 0x0141, 0x0142, 0x0143, 0x0144, 0x0145, 0x0146, 0x0147,
-    0x0148, 0x0149, 0x033D, 0x014A, 0x014B, 0x014C, 0x014D, 0x034D, 0x034C, 0x014E, 0x014F, 0x0150,
-    0x0151, 0x0152, 0x0153, 0x0154, 0x0155, 0x0156, 0x0157, 0x0158, 0x0159, 0x015A, 0x015B, 0x015C,
-    0x015D, 0x015E, 0x015F, 0x0160, 0x035A, 0x0161, 0x0162, 0x0163, 0x0164, 0x0165, 0x0166, 0x0167,
-    0x0367, 0x0168, 0x0169, 0x016A, 0x016B, 0x016C, 0x016D, 0x016E, 0x016F, 0x0000, 0x0000, 0x0000,
-    0x0170, 0x0171, 0x0172, 0x0173, 0x0174, 0x0175, 0x0176, 0x0177, 0x0178, 0x0179, 0x017A, 0x017B,
-    0x017C, 0x017D, 0x017E, 0x017F, 0x0180, 0x0181, 0x0182, 0x0183, 0x0184, 0x0185, 0x0186, 0x0187,
-    0x0188, 0x0189, 0x018A, 0x018B, 0x018C, 0x018D, 0x018E, 0x018F, 0x0190, 0x0191, 0x0192, 0x0193,
-    0x0194, 0x0195, 0x0196, 0x0197, 0x0198, 0x0199, 0x019A, 0x019B, 0x019C, 0x019D, 0x019E, 0x019F,
-    0x01A0, 0x01A1, 0x01A2, 0x01A3, 0x01A4, 0x01A5, 0x01A6, 0x01A7, 0x01A8, 0x01A9, 0x01AA, 0x01AB,
-    0x0391, 0x0392, 0x0393, 0x0394, 0x0395, 0x0396, 0x0397, 0x0398, 0x0399, 0x039A, 0x039B, 0x039C,
-    0x039D, 0x039E, 0x039F, 0x03A0, 0x03A1, 0x03A2, 0x03A3, 0x03A4, 0x03A5, 0x03A6, 0x03A7, 0x03A8,
-    0x03A9, 0x03AA, 0x03AB, 0x01AC, 0x01AD, 0x01AE, 0x01AF, 0x01B0, 0x01B1, 0x01B2, 0x01B3, 0x01B4,
-    0x01B5, 0x01B6, 0x01B7, 0x01B8, 0x01B9, 0x01BA, 0x01BB, 0x01BC, 0x01BD, 0x01BE, 0x01BF, 0x0052,
-    0x03B8, 0x03B9, 0x03BA, 0x03BB, 0x03BC, 0x03BD, 0x03BE, 0x03BF, 0x0252, 0x03B5, 0x03B6, 0x03B7,
-    0x0053, 0x0054, 0x0055, 0x0056, 0x0057, 0x0058, 0x0059, 0x005A, 0x005B, 0x0253, 0x0254, 0x0255,
-    0x0256, 0x0257, 0x0258, 0x0259, 0x025A, 0x025B, 0x005C, 0x005D, 0x005E, 0x005F, 0x0060, 0x0061,
-    0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067, 0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D,
-    0x006E, 0x006F, 0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x025C, 0x025D, 0x025E,
-    0x025F, 0x0260, 0x0261, 0x0262, 0x0263, 0x0264, 0x0265, 0x0266, 0x0267, 0x0268, 0x0269, 0x026A,
-    0x026B, 0x026C, 0x026D, 0x026E, 0x026F, 0x0270, 0x0271, 0x0272, 0x0273, 0x0274, 0x0275, 0x0276,
-    0x0077, 0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F, 0x0080, 0x0081, 0x0082,
-    0x0083, 0x0084, 0x0085, 0x0086, 0x0087, 0x0088, 0x0089, 0x008A, 0x008B, 0x008C, 0x008D, 0x008E,
-    0x008F, 0x0090, 0x0091, 0x0092, 0x0093, 0x0094, 0x0095, 0x0096, 0x0097, 0x0098, 0x0099, 0x009A,
-    0x009B, 0x009C, 0x009D, 0x009E, 0x009F, 0x00A0, 0x00A1, 0x00A2, 0x00A3, 0x00A4, 0x00A5, 0x00A6,
-    0x00A7, 0x00A8, 0x00A9, 0x02A1, 0x02A2, 0x02A3, 0x02A4, 0x02A5, 0x02A6, 0x02A7, 0x02A8, 0x02A9,
-    0x00AA, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x00AF, 0x00B0, 0x00B1, 0x00B2, 0x02AA, 0x02AB, 0x02AC,
-    0x02AD, 0x02AE, 0x02AF, 0x02B0, 0x02B1, 0x02B2, 0x00B3, 0x00B4, 0x00B5, 0x02B3, 0x02B4, 0x02B5,
-    0x00B6, 0x00B7, 0x00B8, 0x00B9, 0x00BA, 0x00BB, 0x00BC, 0x00BD, 0x00BE, 0x02B6, 0x02B7, 0x02B8,
-    0x02B9, 0x02BA, 0x02BB, 0x02BC, 0x02BD, 0x02BE, 0x00BF, 0x00C0, 0x00C1, 0x02BF, 0x02C0, 0x02C1,
-    0x00C2, 0x00C3, 0x00C4, 0x00C5, 0x00C6, 0x00C7, 0x00C8, 0x00C9, 0x00CA, 0x02C2, 0x02C3, 0x02C4,
-    0x02C5, 0x02C6, 0x02C7, 0x02C8, 0x02C9, 0x02CA, 0x00CB, 0x00CC, 0x00CD, 0x00CE, 0x00CF, 0x00D0,
-    0x00D1, 0x00D2, 0x00D3, 0x00D4, 0x00D5, 0x00D6, 0x00D7, 0x00D8, 0x00D9, 0x00DA, 0x00DB, 0x00DC,
-    0x00DD, 0x00DE, 0x00DF, 0x00E0, 0x00E1, 0x00E2, 0x00E3, 0x00E4, 0x00E5, 0x00E6, 0x00E7, 0x00E8,
-    0x00E9, 0x00EA, 0x00EB, 0x00EC, 0x00ED, 0x00EE, 0x00EF, 0x00F0, 0x00F1, 0x00F2, 0x00F3, 0x00F4,
-    0x00F5, 0x00F6, 0x00F7, 0x00F8, 0x00F9, 0x00FA, 0x00FB, 0x00FC, 0x00FD, 0x0000, 0x0000, 0x0000,
-    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
-    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
-  },
-  {
-    0x0100, 0x0133, 0x0134, 0x0135, 0x0136, 0x0137, 0x0138, 0x0139, 0x013A, 0x013B, 0x013C, 0x033A,
-    0x0339, 0x013D, 0x013E, 0x013F, 0x0140, 0x0141, 0x0142, 0x0143, 0x0144, 0x0145, 0x0146, 0x0147,
-    0x0148, 0x0149, 0x033D, 0x014A, 0x014B, 0x014C, 0x014D, 0x034D, 0x034C, 0x014E, 0x014F, 0x0150,
-    0x0151, 0x0152, 0x0153, 0x0154, 0x0155, 0x0156, 0x0157, 0x0158, 0x0159, 0x015A, 0x015B, 0x015C,
-    0x015D, 0x015E, 0x015F, 0x0160, 0x035A, 0x0161, 0x0162, 0x0163, 0x0164, 0x0165, 0x0166, 0x0167,
-    0x0367, 0x0168, 0x0169, 0x0000, 0x016A, 0x016B, 0x016C, 0x016D, 0x016E, 0x036C, 0x016F, 0x0170,
-    0x0171, 0x0172, 0x0173, 0x0174, 0x0175, 0x0176, 0x0177, 0x0178, 0x0179, 0x017A, 0x017B, 0x017C,
-    0x017D, 0x017E, 0x017F, 0x0180, 0x0181, 0x0182, 0x0183, 0x0184, 0x0185, 0x0186, 0x0187, 0x0188,
-    0x0189, 0x018A, 0x018B, 0x018C, 0x018D, 0x018E, 0x018F, 0x0190, 0x0191, 0x0192, 0x0193, 0x0194,
-    0x0195, 0x0196, 0x0197, 0x0198, 0x0199, 0x019A, 0x019B, 0x019C, 0x019D, 0x019E, 0x019F, 0x01A0,
-    0x01A1, 0x01A2, 0x01A3, 0x01A4, 0x01A5, 0x01A6, 0x01A7, 0x01A8, 0x01A9, 0x01AA, 0x01AB, 0x01AC,
-    0x0392, 0x0393, 0x0394, 0x0395, 0x0396, 0x0397, 0x0398, 0x0399, 0x039A, 0x039B, 0x039C, 0x039D,
-    0x039E, 0x039F, 0x03A0, 0x03A1, 0x03A2, 0x03A3, 0x03A4, 0x03A5, 0x03A6, 0x03A7, 0x03A8, 0x03A9,
-    0x03AA, 0x03AB, 0x03AC, 0x01AD, 0x01AE, 0x01AF, 0x01B0, 0x01B1, 0x01B2, 0x01B3, 0x01B4, 0x01B5,
-    0x01B6, 0x01B7, 0x01B8, 0x01B9, 0x01BA, 0x01BB, 0x01BC, 0x01BD, 0x01BE, 0x01BF, 0x0052, 0x0053,
-    0x03B9, 0x03BA, 0x03BB, 0x03BC, 0x03BD, 0x03BE, 0x03BF, 0x0252, 0x0253, 0x03B6, 0x03B7, 0x03B8,
-    0x0054, 0x0055, 0x0056, 0x0057, 0x0058, 0x0059, 0x005A, 0x005B, 0x005C, 0x0254, 0x0255, 0x0256,
-    0x0257, 0x0258, 0x0259, 0x025A, 0x025B, 0x025C, 0x005D, 0x005E, 0x005F, 0x0060, 0x0061, 0x0062,
-    0x0063, 0x0064, 0x0065, 0x0066, 0x0067, 0x0068, 0x0069, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E,
-    0x006F, 0x0070, 0x0071, 0x0072, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077, 0x025D, 0x025E, 0x025F,
-    0x0260, 0x0261, 0x0262, 0x0263, 0x0264, 0x0265, 0x0266, 0x0267, 0x0268, 0x0269, 0x026A, 0x026B,
-    0x026C, 0x026D, 0x026E, 0x026F, 0x0270, 0x0271, 0x0272, 0x0273, 0x0274, 0x0275, 0x0276, 0x0277,
-    0x0078, 0x0079, 0x007A, 0x007B, 0x007C, 0x007D, 0x007E, 0x007F, 0x0080, 0x0081, 0x0082, 0x0083,
-    0x0084, 0x0085, 0x0086, 0x0087, 0x0088, 0x0089, 0x008A, 0x008B, 0x008C, 0x008D, 0x008E, 0x008F,
-    0x0090, 0x0091, 0x0092, 0x0093, 0x0094, 0x0095, 0x0096, 0x0097, 0x0098, 0x0099, 0x009A, 0x009B,
-    0x009C, 0x009D, 0x009E, 0x009F, 0x00A0, 0x00A1, 0x00A2, 0x00A3, 0x00A4, 0x00A5, 0x00A6, 0x00A7,
-    0x00A8, 0x00A9, 0x00AA, 0x02A2, 0x02A3, 0x02A4, 0x02A5, 0x02A6, 0x02A7, 0x02A8, 0x02A9, 0x02AA,
-    0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x00AF, 0x00B0, 0x00B1, 0x00B2, 0x00B3, 0x02AB, 0x02AC, 0x02AD,
-    0x02AE, 0x02AF, 0x02B0, 0x02B1, 0x02B2, 0x02B3, 0x00B4, 0x00B5, 0x00B6, 0x02B4, 0x02B5, 0x02B6,
-    0x00B7, 0x00B8, 0x00B9, 0x00BA, 0x00BB, 0x00BC, 0x00BD, 0x00BE, 0x00BF, 0x02B7, 0x02B8, 0x02B9,
-    0x02BA, 0x02BB, 0x02BC, 0x02BD, 0x02BE, 0x02BF, 0x00C0, 0x00C1, 0x00C2, 0x02C0, 0x02C1, 0x02C2,
-    0x00C3, 0x00C4, 0x00C5, 0x00C6, 0x00C7, 0x00C8, 0x00C9, 0x00CA, 0x00CB, 0x02C3, 0x02C4, 0x02C5,
-    0x02C6, 0x02C7, 0x02C8, 0x02C9, 0x02CA, 0x02CB, 0x00CC, 0x00CD, 0x00CE, 0x00CF, 0x00D0, 0x00D1,
-    0x00D2, 0x00D3, 0x00D4, 0x00D5, 0x00D6, 0x00D7, 0x00D8, 0x00D9, 0x00DA, 0x00DB, 0x00DC, 0x00DD,
-    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x00DE, 0x00DF, 0x00E0, 0x00E1, 0x00E2, 0x00E3,
-    0x00E4, 0x00E5, 0x00E6, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
-    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x02DE, 0x02DF, 0x02E0,
-    0x02E1, 0x02E2, 0x02E3, 0x02E4, 0x02E5, 0x02E6, 0x00E7, 0x00E8, 0x00E9, 0x02E7, 0x02E8, 0x02E9,
-    0x00EA, 0x00EB, 0x00EC, 0x00ED, 0x00EE, 0x00EF, 0x00F0, 0x00F1, 0x00F2, 0x00F3, 0x00F4, 0x00F5,
-  },
-};
-// tiles: w * h ArenaClassTiles indices (16 bit) for the empty arena (banked).
-// map: w * h class numbers (banked). cells: n rows of ARENA_STRIDE bytes,
-// 3 = blocked (walls, blocks, pits), 0 = floor (banked).
+#define CELL_WALL               255     // walls, blocks and pits
+// info (banked): map (w * h class numbers), then ma, mb and mc (one byte per
+// class each), offset (one word per class), tiles (one word per picture).
+// cells (banked): n rows of ARENA_STRIDE bytes, CELL_FLOOR or CELL_WALL.
+// rivals: how many trail colours the tiles have; an arena that appears with
+// different numbers of rivals has an entry for each.
 // size: index into ArenaStarts. scroll: the world is larger than the screen.
 typedef struct {
     const char *name;
-    unsigned char n, u0, v0, w, h, size, scroll;
-    const unsigned char *map, *cells, *tiles;
-    unsigned char map_bank, cells_bank, tiles_bank;
+    unsigned char n, u0, v0, w, h, size, scroll, rivals, set, classes;
+    const unsigned char *info, *cells;
+    unsigned char info_bank, cells_bank;
 } ArenaDef;
-static const ArenaDef Arenas[14] = {
-    { "OPEN", 16, 16, 10, 32, 24, 0, 0, arena_s_open_map_bin, arena_s_open_cells_bin, arena_s_open_tiles_bin, arena_s_open_map_bin_bank, arena_s_open_cells_bin_bank, arena_s_open_tiles_bin_bank },
-    { "PILLARS", 16, 16, 10, 32, 24, 0, 0, arena_s_pillars_map_bin, arena_s_pillars_cells_bin, arena_s_pillars_tiles_bin, arena_s_pillars_map_bin_bank, arena_s_pillars_cells_bin_bank, arena_s_pillars_tiles_bin_bank },
-    { "PITS", 16, 16, 10, 32, 24, 0, 0, arena_s_pits_map_bin, arena_s_pits_cells_bin, arena_s_pits_tiles_bin, arena_s_pits_map_bin_bank, arena_s_pits_cells_bin_bank, arena_s_pits_tiles_bin_bank },
-    { "CROSS", 16, 16, 10, 32, 24, 0, 0, arena_s_cross_map_bin, arena_s_cross_cells_bin, arena_s_cross_tiles_bin, arena_s_cross_map_bin_bank, arena_s_cross_cells_bin_bank, arena_s_cross_tiles_bin_bank },
-    { "GATES", 16, 16, 10, 32, 24, 0, 0, arena_s_gates_map_bin, arena_s_gates_cells_bin, arena_s_gates_tiles_bin, arena_s_gates_map_bin_bank, arena_s_gates_cells_bin_bank, arena_s_gates_tiles_bin_bank },
-    { "BRIDGES", 16, 16, 10, 32, 24, 0, 0, arena_s_bridges_map_bin, arena_s_bridges_cells_bin, arena_s_bridges_tiles_bin, arena_s_bridges_map_bin_bank, arena_s_bridges_cells_bin_bank, arena_s_bridges_tiles_bin_bank },
-    { "FORTRESS", 16, 16, 10, 32, 24, 0, 0, arena_s_fortress_map_bin, arena_s_fortress_cells_bin, arena_s_fortress_tiles_bin, arena_s_fortress_map_bin_bank, arena_s_fortress_cells_bin_bank, arena_s_fortress_tiles_bin_bank },
-    { "OPEN", 32, 34, 4, 66, 35, 1, 1, arena_b_open_map_bin, arena_b_open_cells_bin, arena_b_open_tiles_bin, arena_b_open_map_bin_bank, arena_b_open_cells_bin_bank, arena_b_open_tiles_bin_bank },
-    { "PILLARS", 32, 34, 4, 66, 35, 1, 1, arena_b_pillars_map_bin, arena_b_pillars_cells_bin, arena_b_pillars_tiles_bin, arena_b_pillars_map_bin_bank, arena_b_pillars_cells_bin_bank, arena_b_pillars_tiles_bin_bank },
-    { "PITS", 32, 34, 4, 66, 35, 1, 1, arena_b_pits_map_bin, arena_b_pits_cells_bin, arena_b_pits_tiles_bin, arena_b_pits_map_bin_bank, arena_b_pits_cells_bin_bank, arena_b_pits_tiles_bin_bank },
-    { "CROSS", 32, 34, 4, 66, 35, 1, 1, arena_b_cross_map_bin, arena_b_cross_cells_bin, arena_b_cross_tiles_bin, arena_b_cross_map_bin_bank, arena_b_cross_cells_bin_bank, arena_b_cross_tiles_bin_bank },
-    { "GATES", 32, 34, 4, 66, 35, 1, 1, arena_b_gates_map_bin, arena_b_gates_cells_bin, arena_b_gates_tiles_bin, arena_b_gates_map_bin_bank, arena_b_gates_cells_bin_bank, arena_b_gates_tiles_bin_bank },
-    { "BRIDGES", 32, 34, 4, 66, 35, 1, 1, arena_b_bridges_map_bin, arena_b_bridges_cells_bin, arena_b_bridges_tiles_bin, arena_b_bridges_map_bin_bank, arena_b_bridges_cells_bin_bank, arena_b_bridges_tiles_bin_bank },
-    { "FORTRESS", 32, 34, 4, 66, 35, 1, 1, arena_b_fortress_map_bin, arena_b_fortress_cells_bin, arena_b_fortress_tiles_bin, arena_b_fortress_map_bin_bank, arena_b_fortress_cells_bin_bank, arena_b_fortress_tiles_bin_bank },
+static const ArenaDef Arenas[15] = {
+    { "OPEN", 16, 16, 10, 32, 24, 0, 0, 1, 0, 73, stage_0_info_bin, arena_s_open_cells_bin, stage_0_info_bin_bank, arena_s_open_cells_bin_bank },
+    { "PILLARS", 16, 16, 10, 32, 24, 0, 0, 1, 0, 83, stage_1_info_bin, arena_s_pillars_cells_bin, stage_1_info_bin_bank, arena_s_pillars_cells_bin_bank },
+    { "PITS", 16, 16, 10, 32, 24, 0, 0, 1, 0, 83, stage_2_info_bin, arena_s_pits_cells_bin, stage_2_info_bin_bank, arena_s_pits_cells_bin_bank },
+    { "CROSS", 16, 16, 10, 32, 24, 0, 0, 1, 0, 89, stage_3_info_bin, arena_s_cross_cells_bin, stage_3_info_bin_bank, arena_s_cross_cells_bin_bank },
+    { "GATES", 16, 16, 10, 32, 24, 0, 0, 1, 0, 84, stage_4_info_bin, arena_s_gates_cells_bin, stage_4_info_bin_bank, arena_s_gates_cells_bin_bank },
+    { "BRIDGES", 16, 16, 10, 32, 24, 0, 0, 1, 0, 87, stage_5_info_bin, arena_s_bridges_cells_bin, stage_5_info_bin_bank, arena_s_bridges_cells_bin_bank },
+    { "FORTRESS", 16, 16, 10, 32, 24, 0, 0, 1, 0, 91, stage_6_info_bin, arena_s_fortress_cells_bin, stage_6_info_bin_bank, arena_s_fortress_cells_bin_bank },
+    { "OPEN", 32, 34, 4, 66, 35, 1, 1, 1, 1, 73, stage_7_info_bin, arena_b_open_cells_bin, stage_7_info_bin_bank, arena_b_open_cells_bin_bank },
+    { "PILLARS", 32, 34, 4, 66, 35, 1, 1, 1, 1, 87, stage_8_info_bin, arena_b_pillars_cells_bin, stage_8_info_bin_bank, arena_b_pillars_cells_bin_bank },
+    { "PITS", 32, 34, 4, 66, 35, 1, 1, 2, 2, 89, stage_9_info_bin, arena_b_pits_cells_bin, stage_9_info_bin_bank, arena_b_pits_cells_bin_bank },
+    { "CROSS", 32, 34, 4, 66, 35, 1, 1, 2, 3, 87, stage_10_info_bin, arena_b_cross_cells_bin, stage_10_info_bin_bank, arena_b_cross_cells_bin_bank },
+    { "GATES", 32, 34, 4, 66, 35, 1, 1, 2, 4, 91, stage_11_info_bin, arena_b_gates_cells_bin, stage_11_info_bin_bank, arena_b_gates_cells_bin_bank },
+    { "FORTRESS", 32, 34, 4, 66, 35, 1, 1, 2, 5, 91, stage_12_info_bin, arena_b_fortress_cells_bin, stage_12_info_bin_bank, arena_b_fortress_cells_bin_bank },
+    { "BRIDGES", 32, 34, 4, 66, 35, 1, 1, 3, 6, 91, stage_13_info_bin, arena_b_bridges_cells_bin, stage_13_info_bin_bank, arena_b_bridges_cells_bin_bank },
+    { "OPEN", 32, 34, 4, 66, 35, 1, 1, 3, 7, 73, stage_14_info_bin, arena_b_open_cells_bin, stage_14_info_bin_bank, arena_b_open_cells_bin_bank },
 };
 // Start cell and heading (cx, cy, heading) for cycle slots 0..3, per arena size
 #define ARENA_MAX_CYCLES        4
@@ -253,10 +169,11 @@ static const unsigned char ArenaStarts[2][4][3] = {
 #define ARENA_FORTRESS          6
 #define ARENA_BIG_OPEN          7
 #define ARENA_BIG_PILLARS       8
-#define ARENA_BIG_PITS          9
-#define ARENA_BIG_CROSS         10
-#define ARENA_BIG_GATES         11
-#define ARENA_BIG_BRIDGES       12
-#define ARENA_BIG_FORTRESS      13
+#define ARENA_BIG_PITS_2        9
+#define ARENA_BIG_CROSS_2       10
+#define ARENA_BIG_GATES_2       11
+#define ARENA_BIG_FORTRESS_2    12
+#define ARENA_BIG_BRIDGES_3     13
+#define ARENA_BIG_OPEN_3        14
 
 #endif

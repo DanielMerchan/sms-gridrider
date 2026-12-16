@@ -40,8 +40,8 @@ PALETTE_SPR = [  # sprites: index 0 is transparent
     (0, 0, 2),  # 2  blue dark
     (0, 1, 3),  # 3  blue
     (1, 2, 3),  # 4  blue light
-    (2, 3, 3),  # 5  blue highlight
-    (2, 1, 0),  # 6  orange dark
+    (3, 3, 0),  # 5  yellow               (also the menu's chosen row: the font is colour 5)
+    (2, 1, 0),  # 6  orange dark          (6..9: the rivals' colour, see TYPE_COLOURS)
     (3, 2, 0),  # 7  orange
     (3, 3, 1),  # 8  orange light
     (3, 3, 2),  # 9  orange highlight
@@ -49,11 +49,24 @@ PALETTE_SPR = [  # sprites: index 0 is transparent
     (2, 2, 2),  # 11 metal
     (3, 3, 3),  # 12 white
     (0, 3, 3),  # 13 glow                 (flickers at run time)
-    (3, 3, 0),  # 14 yellow
+    (2, 3, 3),  # 14 blue highlight
     (3, 0, 0),  # 15 red
 ]
 PALETTE_SPR_RGB = [(r * 85, g * 85, b * 85) for r, g, b in PALETTE_SPR]
 SPR_GLOW = 13
+
+# Colour of a rival, by cycle type: dark, middle, light, highlight. Against one
+# rival the bike uses all four (sprite entries 6..9) and its trail the first
+# three (background entries 9..11). With two or three rivals each has its own
+# colour for bike and trail, from fewer entries: middle and light for the bike
+# (RIVAL_INKS), middle for the trail (background entry 9, 10 or 11).
+TYPE_COLOURS = [
+    ((2, 1, 0), (3, 2, 0), (3, 3, 1), (3, 3, 2)),   # STRIKER  orange
+    ((1, 0, 0), (3, 0, 0), (3, 1, 1), (3, 2, 2)),   # SPRINTER red
+    ((1, 0, 2), (2, 0, 3), (2, 1, 3), (3, 2, 3)),   # PHANTOM  violet
+    ((0, 1, 0), (0, 2, 0), (1, 3, 1), (2, 3, 2)),   # PULSER   green
+    ((2, 0, 1), (3, 0, 2), (3, 1, 3), (3, 2, 3)),   # SHIFTER  pink
+]
 GLOW_CYCLE = [(0, 3, 3), (2, 3, 3), (3, 3, 3), (2, 3, 3)]
 
 
@@ -68,27 +81,26 @@ def sms_colour_byte(rgb):
 # --------------------------------------------------------------------------
 GAME_TITLE = "GRIDRIDER"  # working title; change here and rebuild
 TITLE_PROMPT_ROW = 17     # "PRESS BUTTON 1"; blinks at run time
-TITLE_CREDITS = ["HOMEBREW BY", "DANIEL MERCHAN GARCIA - 2026"]  # under the prompt
+TITLE_CREDITS = ["HOMEBREW GAME BY", "RETROCODECATS - 2026"]  # under the prompt
 
 FONT_CHARS = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-!?/'><"
 FONT_TILES = 48  # padded
 
 # Sprite sheet: 16x16 frames, 8 per row.
-# The first CYCLE_SETS rows are cycle sets: row = colour * CYCLE_TYPES + type, colour 0 is
-# player 1 (blue), colour 1 is player 2 / CPU (orange); the 8 frames in a row
-# are anim_frame * 4 + heading. The last row holds the 4 crash frames.
-# Only two cycle sets are in VRAM at a time (loaded per match).
+# The first CYCLE_SETS rows are sets: row = group * CYCLE_TYPES + type. Group 0
+# is player 1's cycles (blue), 1 the same cycles for player 2, 2 the machines the
+# CPU rides; groups 1 and 2 are drawn in orange and recoloured by palette. The 8
+# frames in a row are anim_frame * 4 + heading. The last row holds the crash frames.
+# VRAM holds only the frame each cycle is showing.
+# (middle, light) sprite entries of rivals 1..3 when there are several. Rival 3
+# borrows the blue highlight and the metal: player 1 then does without them.
+RIVAL_INKS = [(6, 7), (8, 9), (14, 11)]
 SPRITE_FRAME = 16
 SHEET_COLS = 8
 CYCLE_TYPES = 5
-CYCLE_SETS = 2 * CYCLE_TYPES
+CYCLE_SETS = 3 * CYCLE_TYPES   # blue cycles, rival-coloured cycles, CPU machines
 CYCLE_TYPE_NAMES = ["STRIKER", "SPRINTER", "PHANTOM", "PULSER", "SHIFTER"]
 SHEET_ROWS = CYCLE_SETS + 1
-# VRAM frame slots: frame index = base + anim_frame * 4 + heading
-FRAME_PLAYER = 0   # 8 frames, whichever set player 1 picked
-FRAME_RIVAL = 8    # 8 frames, whichever set player 2 / CPU picked
-FRAME_CRASH = 16   # 4 frames
-SPRITE_FRAMES = 20
 HEADINGS = ["SE", "SW", "NW", "NE"]  # +cx, +cy, -cx, -cy
 # Where the ground centre of a cycle sits inside its 16x16 frame.
 SPRITE_ANCHOR = (8, 10)

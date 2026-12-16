@@ -10,10 +10,12 @@ rendered here, and every 8x8 screen tile is described as a *class*:
 
     fixed scenery pixels + the pixels of up to three floor cells (A, B, C)
 
-A floor cell can be floor, player-1 trail or player-2 trail, so a class with
-k live cells needs 3^k tiles. Classes and tiles are deduplicated across all
-arenas; at run time the game looks up  class -> tile  for the current cell
-states (see ArenaClassInfo / ArenaClassTiles in gfx_ids.h).
+A floor cell can be floor or the trail of player 1 or of a rival. Against one
+rival (versus, the first levels) that is 3 states, so a class with k live
+cells needs 3^k tiles; with two or three rivals, each with its own colour, 4^k
+or 5^k. STAGES lists the combinations of arena and number of rivals the game
+uses; stage_tiles() works out the pictures of each. At run time the game looks
+up  class -> picture -> tile  for the current cell states (see gfx_ids.h).
 
 Run directly to write preview images to resources/gen/arena_<name>.png.
 """
@@ -91,8 +93,22 @@ ARENAS = [
 ]
 SMALL_COUNT = sum(1 for a in ARENAS if a[0] is SMALL)
 
+# What the game can load: (geometry, arena, rivals, tile set). Stages with the
+# same tile set share it. The small ones (2P versus) come first, in order.
+STAGES = [(SMALL, a[1], 1, "small") for a in ARENAS if a[0] is SMALL] + [
+    (BIG, "OPEN", 1, "big"),
+    (BIG, "PILLARS", 1, "big"),
+    (BIG, "PITS", 2, "pits2"),
+    (BIG, "CROSS", 2, "cross2"),
+    (BIG, "GATES", 2, "gates2"),
+    (BIG, "FORTRESS", 2, "fortress2"),
+    (BIG, "BRIDGES", 3, "bridges3"),
+    (BIG, "OPEN", 3, "open3"),
+]
+
 # ---- scenery colours (background palette indices)
 C_TOP, C_TOP_EDGE = 14, 5
+C_TRAIL_SHADE = 13                      # under the trails when there are several rivals
 C_BLOCK_TOP, C_BLOCK_EDGE = 3, 4
 C_PYLON_TOP, C_PYLON_CORE = 4, 5
 C_LEFT, C_RIGHT = 13, BG_WALL_SHADE     # lit face / shaded face
@@ -127,6 +143,18 @@ def cell_image(state):
 
 
 CELLS = [cell_image(s) for s in range(3)]
+
+
+def cells_for(rivals):
+    """Cell pictures by state: floor, player 1, rival 1, 2, 3. One rival has
+    three tones of its colour; several have one each (entries 9, 10, 11)."""
+    if rivals == 1:
+        return CELLS
+    out = CELLS[:2]
+    for r in range(rivals):
+        ink = {9: C_TRAIL_SHADE, 10: 9 + r, 11: 9 + r}
+        out.append([[ink.get(c, c) for c in row] for row in CELLS[2]])
+    return out
 
 # Rows of the diamond covered by each column: COL[x] = (ylo, yhi)
 COL = []
@@ -331,19 +359,19 @@ def tile_template(geo, grid, static, tx, ty):
     return tuple(out)
 
 
-def template_tile(tpl, states):
+def template_tile(tpl, states, cells=CELLS):
     """Resolve a template to 8x8 palette indices for the given cell states."""
-    flat = [e if isinstance(e, int) else CELLS[states[e[0]]][e[2]][e[1]] for e in tpl]
+    flat = [e if isinstance(e, int) else cells[states[e[0]]][e[2]][e[1]] for e in tpl]
     return [flat[i:i + 8] for i in range(0, 64, 8)]
+
+
+def live_of(tpl):
+    return sorted({e[0] for e in tpl if not isinstance(e, int)})
 
 
 def build():
     """Returns dict with:
-       classes: list of (template, (ma, mb, mc), offset). Classes without live
-                cells come first (n_static of them), so for those the class
-                number is also the entry index.
-       tiles:   list of 8x8 tiles in class order, NOT yet deduplicated;
-                entry index = offset + a*ma + b*mb + c*mc
+       classes: list of templates
        arenas:  list of dict(name, geo, grid, classmap[h*w], static)
     """
     templates, ids, arenas = [], {}, []
@@ -368,53 +396,61 @@ def build():
                     templates.append(tpl)
                 cmap.append(ids[tpl])
         arenas.append(dict(name=name, geo=geo, grid=grid, classmap=cmap, static=static))
+    return dict(classes=templates, arenas=arenas)
 
-    def live_of(tpl):
-        return sorted({e[0] for e in tpl if not isinstance(e, int)})
 
-    order = sorted(range(len(templates)), key=lambda i: (bool(live_of(templates[i])), i))
-    renumber = {old: new for new, old in enumerate(order)}
+def stage_tiles(data, arena, rivals):
+    """Pictures of one stage, with classes renumbered for it. Returns dict with
+       classmap: h * w local class numbers
+       classes:  list of ((ma, mb, mc), offset) into entries
+       entries:  list of (8x8 tile, cost); picture = offset + a*ma + b*mb + c*mc.
+                 cost is None for a picture that must be exact. Where two trails
+                 share the tile png2sms.py may settle for a near match: 2 player
+                 1 and a rival beside scenery, 1 two rivals on open floor, 0
+                 two rivals beside scenery (the first to be given up).
+    """
+    cells, n = cells_for(rivals), rivals + 2
+    used = sorted(set(arena["classmap"]))
+    local = {c: i for i, c in enumerate(used)}
+    assert len(used) <= 256, "class numbers no longer fit in a byte"
     classes, entries = [], []
-    for old in order:
-        tpl = templates[old]
+    for c in used:
+        tpl = data["classes"][c]
         live = live_of(tpl)
         mult, m = [0, 0, 0], 1
         for slot in reversed(live):
             mult[slot] = m
-            m *= 3
-        classes.append((tpl, tuple(mult), len(entries)))
+            m *= n
+        classes.append((tuple(mult), len(entries)))
         for i in range(m):
             states, rest = [0, 0, 0], i
             for slot in live:
                 states[slot] = rest // mult[slot]
                 rest %= mult[slot]
-            entries.append(template_tile(tpl, states))
-    for a in arenas:
-        a["classmap"] = [renumber[c] for c in a["classmap"]]
-    n_static = sum(1 for tpl in templates if not live_of(tpl))
-    for a in arenas:                    # entries (tile pictures) each arena can show
-        used = set()
-        for c in set(a["classmap"]):
-            _, mult, off = classes[c]
-            used.update(range(off, off + 3 ** sum(1 for m in mult if m)))
-        a["entries"] = used
-    assert all(classes[i][2] == i for i in range(n_static))
-    return dict(classes=classes, tiles=entries, arenas=arenas, n_static=n_static)
+            riders = {s for s in states if s}
+            scenery = any(isinstance(e, int) for e in tpl)
+            cost = None
+            if rivals > 1 and len(riders) > 1:
+                if len(riders - {TRAIL1}) > 1:
+                    cost = 0 if scenery else 1
+                elif scenery:
+                    cost = 2
+            entries.append((template_tile(tpl, states, cells), cost))
+    return dict(classmap=[local[c] for c in arena["classmap"]], classes=classes, entries=entries)
 
 
-def render_arena(data, arena, state_at=lambda cx, cy: FLOOR):
+def render_arena(data, arena, state_at=lambda cx, cy: FLOOR, rivals=1):
     """Full picture of an arena's world (palette indices), for previews."""
-    geo = arena["geo"]
+    geo, cells = arena["geo"], cells_for(rivals)
     img = [[0] * (geo.w * 8) for _ in range(geo.h * 8)]
     for n, cid in enumerate(arena["classmap"]):
         tx, ty = n % geo.w, n // geo.w
-        tpl, mult, off = data["classes"][cid]
         states = []
         for u, v in tile_cells(tx, ty):
             cx, cy = cell_of(geo, u, v)
             ok = 0 <= cx < geo.n and 0 <= cy < geo.n and arena["grid"][cy][cx] == FLOOR
             states.append(state_at(cx, cy) if ok else 0)
-        tile = data["tiles"][off + sum(s * m for s, m in zip(states, mult))]
+        tile = template_tile(data["classes"][cid], states, cells)
         for y in range(8):
             img[ty * 8 + y][tx * 8:tx * 8 + 8] = tile[y]
     return img
@@ -428,8 +464,7 @@ def file_stem(arena):
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     data = build()
-    print(f"{len(data['classes'])} tile classes ({data['n_static']} static), "
-          f"{len(data['tiles'])} class tiles")
+    print(f"{len(data['classes'])} tile classes")
     for arena in data["arenas"]:
         n = arena["geo"].n
 

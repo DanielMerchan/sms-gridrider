@@ -130,6 +130,15 @@ static void message(const char *s) {
 // Versus arenas leave rows free for the HUD, so it stays up. Over a scrolling
 // arena it covers the picture: it is shown while the camera is at rest
 // (READY, game over) and removed with hide_hud() when the round starts.
+#ifdef AUTOTEST
+static void print_hex(unsigned char x, unsigned int v) {    // test figures
+    static const char hex[] = "0123456789ABCDEF";
+    static char t[5];
+    t[0] = hex[v >> 12]; t[1] = hex[(v >> 8) & 15]; t[2] = hex[(v >> 4) & 15]; t[3] = hex[v & 15];
+    print_at(x, 22, t);
+}
+#endif
+
 static void draw_hud(void) {
     if (Scrolling) {
         flush_pending();
@@ -150,6 +159,18 @@ static void draw_hud(void) {
     print_centred(1, Ar->name);
     fill_screen_row(2, TILE_HUD_EDGE_H | TILE_FLIPPED_Y);
     fill_screen_row(22, TILE_HUD_EDGE_H);
+#ifdef AUTOTEST
+    // In hexadecimal: slow frames, frames played, rounds won and lost,
+    // average and latest end of a frame's work (scanline), lowest stack address.
+    StackLow = (const unsigned char *)0xDB00;
+    while (*StackLow == 0xA5) StackLow++;
+    print_hex(1, Overruns);
+    print_hex(6, PlayFrames);
+    print_hex(11, ((unsigned int)Won << 8) | Lost);
+    print_hex(16, PlayFrames > Overruns ? (unsigned int)((LineSum << 4) / (PlayFrames - Overruns)) : 0);
+    print_hex(21, EndLineMax);
+    print_hex(26, (unsigned int)StackLow);
+#endif
 }
 
 static void hide_hud(void) {

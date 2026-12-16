@@ -2,7 +2,7 @@
 // Part of main.c: included there, not compiled on its own (see main.c).
 
 // --------------------------------------------------------------- cycles ---
-#define TRAIL_STATE(i) ((i) ? CELL_TRAIL_P2 : CELL_TRAIL_P1)
+#define TRAIL_STATE(i) ((unsigned char)((i) + 1))     // also the colour, see gfx_ids.h
 
 #define CELL(cx, cy) (((unsigned int)(cy) << 5) + (cx))
 
@@ -11,35 +11,112 @@ static unsigned char cell_free(unsigned char cx, unsigned char cy) {
     return Grid[CELL(cx, cy)] == CELL_FLOOR;
 }
 
-// Free cells ahead of (cx, cy) in direction dir, capped. The wall ring
-// stops the walk, so there is no need to check the grid's bounds.
+// Free cells from p in direction dir, capped at 8. The wall ring stops the
+// walk, so there is no need to check the grid's bounds.
 static const signed char DirStep[4] = {1, ARENA_STRIDE, -1, -ARENA_STRIDE};
-static unsigned char free_run(unsigned char cx, unsigned char cy, unsigned char dir) {
-    const unsigned char *p = Grid + CELL(cx, cy);
-    signed char step = DirStep[dir];
-    unsigned char n = 0;
-    while (n < 8) {
-        p += step;
-        if (*p != CELL_FLOOR) break;
-        n++;
+static const unsigned char *RunFrom;                // file scope so the assembly can name them
+static int RunStep;
+static unsigned char RunLen;
+static unsigned char free_run(const unsigned char *p, unsigned char dir) {
+    RunFrom = p;
+    RunStep = DirStep[dir];
+    // The hottest loop of the CPU cycles: 42 clocks a cell. CELL_FLOOR is 0.
+    __asm
+        ld   hl, (_RunFrom)
+        ld   de, (_RunStep)
+        ld   bc, #0x0800
+    00001$:
+        add  hl, de
+        ld   a, (hl)
+        or   a, a
+        jr   NZ, 00002$
+        inc  c
+        djnz 00001$
+    00002$:
+        ld   a, c
+        ld   (_RunLen), a
+    __endasm;
+    return RunLen;
+}
+
+// How good it looks to ride from p towards dir: the free run, plus the best
+// side run from a little further on, so that a dead end scores low.
+static unsigned char outlook(const unsigned char *p, unsigned char dir) {
+    static unsigned char run, a, b;
+    static signed char step;
+    run = free_run(p, dir);
+    if (!run) return 0;
+    step = DirStep[dir];
+    p += step;
+    if (run > 1) p += step;
+    if (run > 2) p += step;
+    a = free_run(p, (dir + 1) & 3);
+    b = free_run(p, (dir + 3) & 3);
+    return 1 + run + (a > b ? a : b);
+}
+
+// ---- Temperaments. Where a CPU cycle of each type would like to be:
+//   STRIKER   comes straight for you
+//   SPRINTER  heads for a point well in front of you and boosts to get there
+//   PHANTOM   minds its own business until you are near, then cuts in
+//   PULSER    never hunts: hugs walls and trails and waits for your mistake
+//   SHIFTER   comes for you, jumping over what is in the way
+// Returns the heading that leads there, or 4 for no wish. A cycle already
+// closing in keeps its heading: turning at every cell would box it in.
+static unsigned char wish(unsigned char i) {
+    static const signed char AheadX[4] = {6, 0, -6, 0}, AheadY[4] = {0, 6, 0, -6};
+    static signed char dx, dy, along, across;
+    static unsigned char prey, d, t, far;
+    prey = i ? 0 : 1;
+    d = CycDir[i];
+    t = CycType[i];
+    if (t == TYPE_PULSER || !CycAlive[prey]) return 4;
+    dx = CycNX[prey] - CycNX[i];
+    dy = CycNY[prey] - CycNY[i];
+    if (t == TYPE_PHANTOM) {
+        far = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+        if (far > 14) return 4;
+        dx += DirCX[CycDir[prey]] << 1;
+        dy += DirCY[CycDir[prey]] << 1;
+    } else if (t == TYPE_SPRINTER) {
+        dx += AheadX[CycDir[prey]];
+        dy += AheadY[CycDir[prey]];
     }
-    return n;
+    if (d & 1) { along = dy; across = dx; }
+    else       { along = dx; across = dy; }
+    if (d & 2) along = -along;
+    if (along > 1 || across == 0) return d;
+    if (d & 1) return across > 0 ? 0 : 2;
+    return across > 0 ? 1 : 3;
 }
 
 // The CPU plans its next move while it is still riding into a cell (see
 // think), so it looks around from the cell being entered, CycNX / CycNY.
 static unsigned char ai_pick(unsigned char i) {
-    unsigned char d = CycDir[i];
-    unsigned char dl = (d + 3) & 3, dr = (d + 1) & 3;
-    unsigned char f = free_run(CycNX[i], CycNY[i], d);
-    unsigned char l = free_run(CycNX[i], CycNY[i], dl);
-    unsigned char r = free_run(CycNX[i], CycNY[i], dr);
-    unsigned char side, sideRun;
-    if (l > r || (l == r && (rnd() & 1))) { side = dl; sideRun = l; }
-    else                                  { side = dr; sideRun = r; }
-    if (f == 0) return side;
-    if (f < 3 && sideRun > f) return side;
-    if (sideRun >= 3 && (rnd() & 15) == 0) return side;
+    static const unsigned char *p;
+    static unsigned char d, dl, dr, f, l, r, w;
+    d = CycDir[i];
+    dl = (d + 3) & 3;
+    dr = (d + 1) & 3;
+    p = Grid + CELL(CycNX[i], CycNY[i]);
+    f = outlook(p, d);
+    CycBoost[i] = CycType[i] == TYPE_SPRINTER && f > 11 && CycEnergy[i] > 60;
+    if ((CycCount[i] & 1) && f > 10) return d;      // open road: look to the sides every other cell
+    l = outlook(p, dl);
+    r = outlook(p, dr);
+    if (CycType[i] == TYPE_PULSER && f > 3 && (!l || !r)) f += 6;   // stay along the wall
+    if (f) f += 2;                                  // no needless turns
+    if ((i || OptCpu) && (rnd() & 7) < Hunt) {
+        w = wish(i);
+        if (w == d)                  { if (f > 5) f += 8; }
+        else if (w == dl && l > 5)   l += 8;
+        else if (w == dr && r > 5)   r += 8;
+    } else if ((rnd() & 15) == 0) {                 // now and then, just because
+        if (rnd() & 1) { if (l > 8) l += 8; }
+        else           { if (r > 8) r += 8; }
+    }
+    if (l > f && (l > r || (l == r && (rnd() & 1)))) return dl;
+    if (r > f) return dr;
     return d;
 }
 
@@ -49,19 +126,27 @@ static void tail_push(unsigned char i, unsigned int cell) {
     TailLen[i]++;
 }
 
-// With two cycles each gets a full animated set; with more, VRAM only has
-// room for one animation frame each.
+// Sprite tiles and colours of everybody in the round. Player 1 is blue; every
+// rival has the colour of its type, the same on its machine and its trail.
 static void load_cycle_sprites(void) {
-    unsigned char i;
-    unsigned int set, bytes = NumCyc <= 2 ? GFX_CYCLE_SET_BYTES : GFX_CYCLE_HALF_BYTES;
+    unsigned char i, several = NumCyc > 2;
+    SMS_mapROMBank(gfx_spr_pal_bin_bank);           // the last round may have borrowed entries
+    SMS_loadSpritePalette(gfx_spr_pal_bin);
     SMS_mapROMBank(gfx_sprite_tiles_bin_bank);
-    for (i = 0; i < NumCyc; i++) {
-        set = (i ? GFX_CYCLE_TYPES : 0) + CycType[i];
-        SMS_loadTiles(gfx_sprite_tiles_bin + set * GFX_CYCLE_SET_BYTES,
-                      NumCyc <= 2 ? i * 32 : i * 16, bytes);
+    SMS_loadTiles(gfx_sprite_tiles_bin, GFX_CRASH_TILE, gfx_sprite_tiles_bin_size);
+    SMS_mapROMBank(gfx_markers_bin_bank);
+    SMS_loadTiles(gfx_markers_bin + (several ? GFX_MARKER_BYTES : 0), GFX_MARKER_TILE, GFX_MARKER_BYTES);
+    if (several) {
+        set_art(0, NumCyc > 3 ? 6 : 0, CycType[0]);
+        for (i = 1; i < NumCyc; i++) {
+            set_art(i, i + 2, CycType[i]);
+            set_slot_colour(i, CycType[i]);
+        }
+    } else {
+        set_art(0, 0, CycType[0]);
+        set_art(1, OptVersus && !OptCpu ? 1 : 2, CycType[1]);
+        set_rival_colour(CycType[1]);
     }
-    SMS_loadTiles(gfx_sprite_tiles_bin + GFX_CRASH_OFFSET, 64, GFX_CRASH_BYTES);
-    SMS_loadTiles(gfx_sprite_tiles_bin + GFX_MARKER_OFFSET, GFX_MARKER_TILE, GFX_MARKER_BYTES);
 }
 
 static void start_round(void) {
@@ -76,10 +161,13 @@ static void start_round(void) {
         NumCyc = 2;
         CycType[0] = OptType[0];
         CycType[1] = OptType[1];
-        CycHuman[0] = CycHuman[1] = 1;
+        CycHuman[0] = 1;
+        CycHuman[1] = !OptCpu;
+        Hunt = VERSUS_HUNT;
     } else {
         const Level *lv = &Levels[Level_];
         Arena = lv->arena;
+        Hunt = lv->hunt;
         NumCyc = lv->count + 1;
         CycType[0] = OptType[0];
         CycHuman[0] = 1;
@@ -105,16 +193,15 @@ static void start_round(void) {
     CamMaxX = ((int)WorldW << 3) - 256;
     CamMaxY = ((int)WorldH << 3) - 192;
     for (i = 0, n = 0; i < WorldH; i++, n += WorldW) RowOff[i] = n;
-    ClassTiles = ArenaClassTiles[Ar->size];
-    if (TilesLoaded != Ar->size) {                  // small and big arenas have their own tiles
-        const ArenaTileSet *ts = &ArenaTileSets[Ar->size];
+    if (TilesLoaded != Ar->set) {
+        const ArenaTileSet *ts = &ArenaTileSets[Ar->set];
         SMS_mapROMBank(ts->a_bank);
         SMS_loadTiles(ts->a, GFX_SET_A_TILE, ts->a_size);
         if (ts->b_size) {
             SMS_mapROMBank(ts->b_bank);
             SMS_loadTiles(ts->b, GFX_SET_B_TILE, ts->b_size);
         }
-        TilesLoaded = Ar->size;
+        TilesLoaded = Ar->set;
     }
 
     SMS_mapROMBank(Ar->cells_bank);
@@ -134,7 +221,9 @@ static void start_round(void) {
         CycBoom[i] = 0;
         CycCount[i] = 0;
         CycJump[i] = 0;
-        CycBoost[i] = 0;
+        CycBoost[i] = CycTired[i] = CycThought[i] = 0;
+        CycEnergy[i] = 255;
+        CycFrame[i] = CycDir[i];
         CycDU[i] = CycDV[i] = 0;
         cell_base(i);
         Order[i] = i;
@@ -143,12 +232,23 @@ static void start_round(void) {
         tail_push(i, CELL(CycX[i], CycY[i]));
     }
 
-    SMS_mapROMBank(Ar->tiles_bank);
-    memcpy(World, Ar->tiles, ((unsigned int)WorldW * WorldH) << 1);
-    // The class map's bank stays mapped for the whole round: paint_tile reads
-    // it whenever a cell changes.
-    ClassMap = Ar->map;
-    SMS_mapROMBank(Ar->map_bank);
+    upload_frames(NumCyc, 0);
+    upload_frames(NumCyc, 0);                       // two at a time
+    // The bank of the arena's tables stays mapped for the whole round: every
+    // trail cell and scrolled row needs it. Whoever maps another puts it back.
+    SMS_mapROMBank(Ar->info_bank);
+    ClassMap = Ar->info;
+    n = (unsigned int)WorldW * WorldH;
+    ClassMa = ClassMap + n;
+    ClassMb = ClassMa + Ar->classes;
+    ClassMc = ClassMb + Ar->classes;
+    {
+        const unsigned int *offset = (const unsigned int *)(ClassMc + Ar->classes);
+        const unsigned char *from = ClassMap;
+        unsigned int *to = World;
+        ClassTiles = offset + Ar->classes;
+        do *to++ = offset[*from++]; while (--n);    // every cell empty
+    }
     clear_screen();
     for (i = 0; i < NumCyc; i++) paint_cell(CycX[i], CycY[i], TRAIL_STATE(i));
     update_positions();
@@ -167,7 +267,7 @@ static void start_round(void) {
 static void start_match(void) {
     SMS_displayOff();
     Score[0] = Score[1] = 0;
-    Level_ = 0;
+    Level_ = OptLevel;
     Lives = START_LIVES;
 #if defined(AUTOTEST) && !defined(AUTOTEST_VERSUS)
     Level_ = AUTOTEST_LEVEL;
@@ -185,12 +285,13 @@ static void start_match(void) {
 // refused (no U-turns). Holding button 1 speeds the cycle up. On a cycle that
 // can side-jump, an arrow pressed while button 2 is held jumps to that side.
 // Cycle 0 reads controller 1, cycle 1 reads controller 2.
-static void read_input(unsigned char i) {
-    unsigned char d = CycDir[i];
-    unsigned char want = CycWant[i];
-    unsigned char nx, ny;
-    unsigned char k = (unsigned char)(i ? (Keys >> 6) : Keys) & 0x3F;
-    unsigned char h = (unsigned char)(i ? (Held >> 6) : Held) & 0x3F;
+static void read_input(unsigned char slot) {
+    static unsigned char i, d, want, nx, ny, k, h;
+    i = slot;
+    d = CycDir[i];
+    want = CycWant[i];
+    k = (unsigned char)(i ? (Keys >> 6) : Keys) & 0x3F;
+    h = (unsigned char)(i ? (Held >> 6) : Held) & 0x3F;
     CycBoost[i] = h & PORT_A_KEY_1;                 // held: speed up
     if (!(k & 0x0F)) return;
     if (k & PORT_A_KEY_DOWN)       want = 0;
@@ -229,6 +330,13 @@ static void read_inputs(void) {
         if (CycHuman[i]) read_input(i);
 }
 
+// Is there a wall or a trail right beside cycle i?
+static unsigned char grinding(unsigned char i) {
+    const unsigned char *p = Grid + CELL(CycX[i], CycY[i]);
+    signed char step = DirStep[(CycDir[i] + 1) & 3];
+    return p[step] != CELL_FLOOR || p[-step] != CELL_FLOOR;
+}
+
 // Take cycle i's trail off a cell.
 static void erase_cell(unsigned int cell, unsigned char i) {
     Grid[cell] = CELL_FLOOR;
@@ -236,15 +344,22 @@ static void erase_cell(unsigned int cell, unsigned char i) {
 }
 
 // Called when cycle i reaches the centre of a new cell.
-static void arrive(unsigned char i) {
-    const CycleType *t = &CycleTypes[CycType[i]];
-    unsigned int prev = CELL(CycX[i], CycY[i]);
-    unsigned int old;
+static void arrive(unsigned char slot) {
+    static unsigned char i, n;
+    static const CycleType *t;
+    static unsigned int prev, old;
+    i = slot;
+    t = &CycleTypes[CycType[i]];
+    prev = CELL(CycX[i], CycY[i]);
     CycX[i] = CycNX[i];
     CycY[i] = CycNY[i];
     cell_base(i);
     paint_cell(CycX[i], CycY[i], TRAIL_STATE(i));
     CycCount[i]++;
+    CycThought[i] = 0;
+    n = grinding(i) ? BOOST_GRIND : BOOST_CELL;
+    if (CycEnergy[i] > (unsigned char)(255 - n)) CycEnergy[i] = 255;
+    else CycEnergy[i] += n;
 
     if (t->trail == TRAIL_FADE) {
         tail_push(i, CELL(CycX[i], CycY[i]));
@@ -277,9 +392,8 @@ static unsigned char ai_jump(unsigned char i) {
 }
 
 // A CPU cycle plans its next move a few frames before it reaches the cell
-// centre, and leaves it in CycWant / CycJump like a player's buttons would.
-// Each cycle thinks on a different frame: several of them looking around on
-// the same frame would not fit in one frame.
+// centre, and leaves it in CycWant / CycJump like a player's buttons would
+// (see update_cycles for when).
 static void think(unsigned char i) {
     unsigned char jump = 0;
     if (CycleTypes[CycType[i]].jump) jump = ai_jump(i);
@@ -289,8 +403,8 @@ static void think(unsigned char i) {
 
 // Every cycle that is at a cell centre sets off for its next cell.
 static void decide(void) {
-    unsigned char i, j, jump, side;
-    unsigned char deciding[MAX_CYC], hit[MAX_CYC];
+    static unsigned char i, j, jump, side;
+    static unsigned char deciding[MAX_CYC], hit[MAX_CYC];
 
     for (i = 0; i < NumCyc; i++) {
         deciding[i] = hit[i] = 0;
@@ -303,6 +417,16 @@ static void decide(void) {
         CycJump[i] = 0;
         CycNX[i] = CycX[i] + DirCX[CycDir[i]];
         CycNY[i] = CycY[i] + DirCY[CycDir[i]];
+        if (!CycHuman[i] && !jump && !cell_free(CycNX[i], CycNY[i])) {
+            // Somebody took the cell since the CPU made its plan: swerve.
+            side = (CycDir[i] + 1) & 3;
+            if (!cell_free(CycX[i] + DirCX[side], CycY[i] + DirCY[side])) side ^= 2;
+            if (cell_free(CycX[i] + DirCX[side], CycY[i] + DirCY[side])) {
+                CycDir[i] = CycWant[i] = side;
+                CycNX[i] = CycX[i] + DirCX[side];
+                CycNY[i] = CycY[i] + DirCY[side];
+            }
+        }
         if (jump) {
             // One cell forward and one sideways in a single move, keeping
             // the heading. A blocked jump is ignored: the cycle goes straight.
@@ -332,19 +456,45 @@ static void decide(void) {
     }
 }
 
+// May cycle i take its extra boost step this frame? Pays for it.
+static unsigned char boosting(unsigned char i) {
+    if (!CycBoost[i]) {
+        if (CycEnergy[i] >= BOOST_MIN) CycTired[i] = 0;
+        return 0;
+    }
+    if (CycTired[i]) return 0;
+    if (CycEnergy[i] < BOOST_BURN) { CycTired[i] = 1; return 0; }
+    CycEnergy[i] -= BOOST_BURN;
+    return 1;
+}
+
 static void update_cycles(void) {
-    unsigned char i, any = 0;
-    for (i = 0; i < NumCyc; i++)
-        if (CycAlive[i] && CycStep[i] == 0) any = 1;
-    if (any) decide();
+    static unsigned char i, any, left, setoff;
+    any = setoff = 0;
+    for (i = 0; i < NumCyc; i++) {
+        if (!CycAlive[i]) continue;
+        if (CycStep[i] == 0) any = setoff = 1;
+        else if (CycStep[i] == (unsigned char)(CycSteps[i] - 1)) any = 1;
+    }
+    // Frames on which a cycle sets off or arrives are the busy ones. A CPU
+    // cycle has the last THINK_EARLY frames of a cell to plan its next move:
+    // it takes the first quiet one, one cycle a frame, or else the last.
+    for (i = 0; i < NumCyc; i++) {
+        if (CycHuman[i] || CycThought[i] || !CycAlive[i] || !CycStep[i]) continue;
+        left = CycSteps[i] - CycStep[i];
+        if (left > THINK_EARLY || (any && left > 2)) continue;
+        any = 1;
+        CycThought[i] = 1;
+        think(i);
+    }
+    if (setoff) decide();
     CHK(5);
     for (i = 0; i < NumCyc; i++) {
         if (!CycAlive[i]) continue;
-        if (!CycHuman[i] && CycStep[i] == (unsigned char)(CycSteps[i] - 1 - i)) think(i);
         if (++CycStep[i] == CycSteps[i]) {
             CycStep[i] = 0;
             arrive(i);
-        } else if (CycBoost[i] && ++CycStep[i] == CycSteps[i]) {
+        } else if (boosting(i) && ++CycStep[i] == CycSteps[i]) {
             // Boost: a second step this frame. Never past a cell centre in
             // one frame, so decide() still sees every arrival.
             CycStep[i] = 0;
@@ -376,52 +526,90 @@ static void to_screen(unsigned char i) {
 }
 
 // Scrolling arenas: a rival that is off the screen gets a small marker on the
-// screen edge, in its direction. Returns 1 if cycle i (at ScrX / ScrY) is
-// off the screen.
-static unsigned char draw_marker(void) {
+// screen edge, in its direction (its position is in ScrX / ScrY).
+static void draw_marker(unsigned char tile) {
     static int x, y;
     x = ScrX;
     y = ScrY - 4;
-    if (x >= 8 && x < 256 && y >= 0 && y < 192) return 0;          // in view
     if (x < 12) x = 12;
     if (x > 250) x = 250;
     if (y < 4) y = 4;
     if (y > 186) y = 186;
-    SMS_addSprite((unsigned char)(x - 3), (unsigned char)(y - 3), GFX_MARKER_TILE);
-    return 1;
+    SMS_addSprite((unsigned char)(x - 3), (unsigned char)(y - 3), tile);
 }
 
-static void draw_cycle(unsigned char i) {
-    static unsigned char frame;
-    static int x, y;
+static void draw_cycle(unsigned char slot) {
+    // Statics and unsigned range checks: about half the time of the obvious code.
+    static unsigned char i, tile;
+    static unsigned int x, y;
+    i = slot;
     to_screen(i);
+    x = ScrX;
+    y = ScrY;
     if (!CycAlive[i]) {
         if (!CycBoom[i]) return;                     // explosion finished
-        frame = SPRFRAME_CRASH + ((32 - CycBoom[i]) >> 3);
+        tile = GFX_CRASH_TILE + (((32 - CycBoom[i]) >> 3) << 2);
         CycBoom[i]--;
     } else {
-        if (i && Scrolling && draw_marker()) return;
-        if (NumCyc <= 2) frame = (i << 3) + (((Frame >> 2) & 1) << 2) + CycDir[i];
-        else             frame = (i << 2) + CycDir[i];
+        // The wheels turn; each cycle changes frame at a different moment.
+        // With three or four, half as often: each change is an upload.
+        tile = Frame + (i << 1);
+        if (NumCyc > 2) tile >>= 1;
+        CycFrame[i] = (tile & 4) | CycDir[i];
+        tile = i << 2;
+        if (i && Scrolling && (x - 8 >= 248 || y - 4 >= 192)) {
+            draw_marker(GFX_MARKER_TILE - 2 + (i << 1));
+            return;
+        }
     }
     // A 16x16 frame is two 8x16 sprites; each is dropped if it is off the screen.
-    x = ScrX - GFX_SPRITE_AX;
-    y = ScrY - GFX_SPRITE_AY;
-    if (y < -15 || y > 191) return;
-    frame <<= 2;
-    if (x >= 0 && x < 256) SMS_addSprite((unsigned char)x, (unsigned char)y, frame);
+    x -= GFX_SPRITE_AX;
+    y -= GFX_SPRITE_AY;
+    if (y + 15 > 206) return;                        // y < -15 or y > 191
+    if (x < 248) {                                   // both halves in view: the usual case
+        SMS_addTwoAdjoiningSprites((unsigned char)x, (unsigned char)y, tile);
+        return;
+    }
+    if (x < 256) SMS_addSprite((unsigned char)x, (unsigned char)y, tile);
     x += 8;
-    if (x >= 0 && x < 256) SMS_addSprite((unsigned char)x, (unsigned char)y, frame + 2);
+    if (x < 256) SMS_addSprite((unsigned char)x, (unsigned char)y, tile + 2);
+}
+
+// Boost meter of a human player: four pieces of four bars. Drawn after the
+// cycles, so when a scanline is crowded the meter is what drops out.
+static void draw_meter(unsigned char i) {
+    // The pieces are worked out again only when the number of bars changes.
+    static unsigned char shown[2], piece[2][4];
+    static unsigned char bars, k, n, x, y;
+    static const unsigned char *t;
+    bars = (CycEnergy[i] >> 4) + 1;                 // 1..16
+    if (CycEnergy[i] < 8 || (CycTired[i] && (Frame & 8))) bars = 0;    // blinks while it cannot be used
+    if (bars != shown[i] || !piece[i][0]) {
+        shown[i] = bars;
+        for (k = 0; k < 4; k++) {
+            n = bars > 4 ? 4 : bars;
+            bars -= n;
+            piece[i][k] = (i ? GFX_METER2_TILE : GFX_METER_TILE) + (n << 1);
+        }
+    }
+    x = i ? 212 : 12;
+    y = OptVersus ? 166 : 178;
+    t = piece[i];
+    SMS_addSprite(x, y, t[0]);
+    SMS_addSprite(x + 8, y, t[1]);
+    SMS_addSprite(x + 16, y, t[2]);
+    SMS_addSprite(x + 24, y, t[3]);
 }
 
 static void draw_cycles(void) {
     // Cycles lower on screen go first so they are drawn in front. The order
-    // changes slowly, so one pass of a bubble sort per frame keeps it right.
-    unsigned char n, a, b;
-    for (n = 0; n + 1 < NumCyc; n++) {
-        a = Order[n];
-        b = Order[n + 1];
-        if (CycPY[a] < CycPY[b]) { Order[n] = b; Order[n + 1] = a; }
-    }
+    // changes slowly: comparing one pair of neighbours a frame keeps it right.
+    static unsigned char n, a, b, pair;
+    if (++pair + 1 >= NumCyc) pair = 0;
+    a = Order[pair];
+    b = Order[pair + 1];
+    if (CycPY[a] < CycPY[b]) { Order[pair] = b; Order[pair + 1] = a; }
     for (n = 0; n < NumCyc; n++) draw_cycle(Order[n]);
+    draw_meter(0);
+    if (OptVersus && CycHuman[1]) draw_meter(1);
 }
