@@ -312,8 +312,8 @@ another hue: one picture serves every colour.
   drum track; sound effects briefly cut the third voice and the drums.
 - Versus arenas are limited to one screen: there is one camera, so two
   players could not both stay in view on a scrolling arena.
-- With three CPU cycles a frame now and then takes longer than 1/60 s (fewer
-  than 1 in 100 in a self-playing test), which shows as a very brief hitch.
+- With three CPU cycles a frame now and then takes longer than 1/60 s (up
+  to 2 in 100 in a self-playing test), which shows as a very brief hitch.
 - Cycles are always drawn in front of walls and blocks, even when they are
   behind one.
 - A crashed CPU cycle's trail stays on the grid.
