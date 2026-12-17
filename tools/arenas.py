@@ -35,10 +35,12 @@ STRIDE = 32            # the game stores the grid as rows of 32 cells
 # starts:   start cell and heading for up to four cycles: player 1 first,
 #           then the player 2 / first CPU corner, then the extra CPU corners.
 #           Heading: 0=SE (+cx) 1=SW (+cy) 2=NW (-cx) 3=NE (-cy)
-#           Every start is next to one of the two far walls, heading away
-#           from it; the wall cell behind it is drawn as a door (doors_of).
-#           (The near walls are flat and their inner faces are hidden, so a
-#           door there could not be seen.) Doors on a wall are an even number
+#           Every start is next to a wall, heading away from it; on the two far
+#           walls the cell behind it is drawn as a door (doors_of). (The near
+#           walls are flat and their inner faces are hidden, so a door there
+#           could not be seen.) The big arenas start one cycle on each side, a
+#           quarter turn apart, so that all have the same room; the first rival
+#           starts opposite player 1. Doors on a wall are an even number
 #           of cells apart so that they reuse the same tiles.
 Geo = namedtuple("Geo", "n u0 v0 w h row_top rows starts")
 
@@ -48,7 +50,7 @@ SMALL = Geo(16, 16, 10, 32, 24, 3, 19,
 # Scrolls. Tile column 1 is empty on purpose: the left screen column is
 # blanked while scrolling, so the camera never goes left of x = 8.
 BIG = Geo(32, 34, 4, 66, 35, 0, 35,
-          ((1, 21, 0), (21, 1, 1), (1, 9, 0), (13, 1, 1)))
+          ((1, 21, 0), (30, 10, 2), (10, 1, 1), (21, 30, 3)))
 SIZES = (SMALL, BIG)
 
 FORT = [(x, y, x, y) for x in range(5, 11) for y in range(5, 11)
@@ -73,6 +75,16 @@ BIG_FORT = [(x, y, x, y) for x in range(10, 22) for y in range(10, 22)
 
 # geometry, name, raised blocks, pits; both are lists of (cx0, cy0, cx1, cy1)
 # inclusive. The small arenas come first: 2P versus picks from them.
+def turn4(rects, n=32):
+    """Rectangles repeated at each quarter turn: every rider sees the same arena."""
+    out = []
+    for x0, y0, x1, y1 in rects:
+        for _ in range(4):
+            out.append((x0, y0, x1, y1))
+            x0, y0, x1, y1 = n - 1 - y1, x0, n - 1 - y0, x1
+    return out
+
+
 ARENAS = [
     (SMALL, "OPEN", [], []),
     (SMALL, "PILLARS", [(4, 4, 5, 5), (10, 4, 11, 5), (4, 10, 5, 11), (10, 10, 11, 11)], []),
@@ -90,6 +102,10 @@ ARENAS = [
     (BIG, "GATES", [(1, 8, 20, 8), (11, 23, 30, 23), (10, 15, 21, 16)], []),
     (BIG, "BRIDGES", [], [(1, 15, 5, 16), (9, 15, 14, 16), (17, 15, 22, 16), (26, 15, 30, 16)]),
     (BIG, "FORTRESS", BIG_FORT + sym4([(7, 7, 8, 8)]), []),
+    (BIG, "WINDMILL", turn4([(9, 9, 9, 16)]), []),
+    (BIG, "ISLANDS", [], turn4([(7, 7, 8, 8), (15, 5, 16, 5), (12, 12, 13, 13)])),
+    (BIG, "CANALS", [], turn4([(6, 11, 13, 11)])),
+    (BIG, "ARROWS", turn4([(6, 15, 12, 16), (11, 13, 12, 14)]), []),
 ]
 SMALL_COUNT = sum(1 for a in ARENAS if a[0] is SMALL)
 
@@ -104,6 +120,10 @@ STAGES = [(SMALL, a[1], 1, "small") for a in ARENAS if a[0] is SMALL] + [
     (BIG, "FORTRESS", 2, "fortress2"),
     (BIG, "BRIDGES", 3, "bridges3"),
     (BIG, "OPEN", 3, "open3"),
+    (BIG, "WINDMILL", 2, "windmill2"),
+    (BIG, "ISLANDS", 3, "islands3"),
+    (BIG, "CANALS", 3, "canals3"),
+    (BIG, "ARROWS", 2, "arrows2"),
 ]
 
 # ---- scenery colours (background palette indices)
@@ -187,12 +207,13 @@ DIRS = ((1, 0), (0, 1), (-1, 0), (0, -1))
 
 
 def doors_of(geo):
-    """The wall cell behind each start position."""
+    """The far wall cells with a start in front of them."""
     doors = []
     for cx, cy, d in geo.starts:
         door = (cx - DIRS[d][0], cy - DIRS[d][1])
-        assert (door[0] == 0) != (door[1] == 0), "start is not next to a far wall"
-        doors.append(door)
+        assert (door[0] in (0, geo.n - 1)) != (door[1] in (0, geo.n - 1)), "start is not next to a wall"
+        if 0 in door:
+            doors.append(door)
     return doors
 
 

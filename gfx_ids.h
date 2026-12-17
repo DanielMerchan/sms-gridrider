@@ -16,7 +16,7 @@ typedef struct {
     unsigned int a_size, b_size;
     unsigned char a_bank, b_bank;
 } ArenaTileSet;
-static const ArenaTileSet ArenaTileSets[8] = {
+static const ArenaTileSet ArenaTileSets[12] = {
     { set_small_a_bin, set_small_b_bin, set_small_a_bin_size, set_small_b_bin_size, set_small_a_bin_bank, set_small_b_bin_bank },
     { set_big_a_bin, set_big_b_bin, set_big_a_bin_size, set_big_b_bin_size, set_big_a_bin_bank, set_big_b_bin_bank },
     { set_pits2_a_bin, set_pits2_b_bin, set_pits2_a_bin_size, set_pits2_b_bin_size, set_pits2_a_bin_bank, set_pits2_b_bin_bank },
@@ -25,6 +25,10 @@ static const ArenaTileSet ArenaTileSets[8] = {
     { set_fortress2_a_bin, set_fortress2_b_bin, set_fortress2_a_bin_size, set_fortress2_b_bin_size, set_fortress2_a_bin_bank, set_fortress2_b_bin_bank },
     { set_bridges3_a_bin, set_bridges3_b_bin, set_bridges3_a_bin_size, set_bridges3_b_bin_size, set_bridges3_a_bin_bank, set_bridges3_b_bin_bank },
     { set_open3_a_bin, set_open3_b_bin, set_open3_a_bin_size, set_open3_b_bin_size, set_open3_a_bin_bank, set_open3_b_bin_bank },
+    { set_windmill2_a_bin, set_windmill2_b_bin, set_windmill2_a_bin_size, set_windmill2_b_bin_size, set_windmill2_a_bin_bank, set_windmill2_b_bin_bank },
+    { set_islands3_a_bin, set_islands3_b_bin, set_islands3_a_bin_size, set_islands3_b_bin_size, set_islands3_a_bin_bank, set_islands3_b_bin_bank },
+    { set_canals3_a_bin, set_canals3_b_bin, set_canals3_a_bin_size, set_canals3_b_bin_size, set_canals3_a_bin_bank, set_canals3_b_bin_bank },
+    { set_arrows2_a_bin, set_arrows2_b_bin, set_arrows2_a_bin_size, set_arrows2_b_bin_size, set_arrows2_a_bin_bank, set_arrows2_b_bin_bank },
 };
 
 // ---- Palette animation: write GfxXxxCycle[step] to the palette entry
@@ -57,9 +61,9 @@ static const unsigned char TypeColours[5][4] = {
 // ---- Common background tiles (absolute VRAM indices)
 #define TILE_FONT               256
 #define GFX_FONT_CHARS          " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.:-!?/'><"
-// The font is colour 5. Drawn with TILE_USE_SPRITE_PALETTE it takes sprite
-// colour 5 instead: yellow, used for the menu's chosen row.
-#define GFX_TEXT_INDEX          5
+// The menu loads gfx_menu_fonts_bin too: the same characters on a bar, for the
+// chosen row, and then in cyan, for the labels.
+#define GFX_FONT_TILES          48
 #define TILE_BLANK              256
 #define TILE_DIGIT_0            257
 #define TILE_LETTER_A           267
@@ -108,10 +112,10 @@ static const unsigned char CycleArtBank[6] = { gfx_cycles0_bin_bank, gfx_cycles1
 #define GFX_MAP_H               4
 static const unsigned char * const MenuPic[5] = { gfx_menu_pic0_bin, gfx_menu_pic1_bin, gfx_menu_pic2_bin, gfx_menu_pic3_bin, gfx_menu_pic4_bin };
 static const unsigned char MenuPicBank[5] = { gfx_menu_pic0_bin_bank, gfx_menu_pic1_bin_bank, gfx_menu_pic2_bin_bank, gfx_menu_pic3_bin_bank, gfx_menu_pic4_bin_bank };
-static const unsigned char * const MenuMap[15] = { gfx_menu_map0_bin, gfx_menu_map1_bin, gfx_menu_map2_bin, gfx_menu_map3_bin, gfx_menu_map4_bin, gfx_menu_map5_bin, gfx_menu_map6_bin, gfx_menu_map7_bin, gfx_menu_map8_bin, gfx_menu_map9_bin, gfx_menu_map10_bin, gfx_menu_map11_bin, gfx_menu_map13_bin, gfx_menu_map12_bin, gfx_menu_map7_bin };
-static const unsigned char MenuMapBank[15] = { gfx_menu_map0_bin_bank, gfx_menu_map1_bin_bank, gfx_menu_map2_bin_bank, gfx_menu_map3_bin_bank, gfx_menu_map4_bin_bank, gfx_menu_map5_bin_bank, gfx_menu_map6_bin_bank, gfx_menu_map7_bin_bank, gfx_menu_map8_bin_bank, gfx_menu_map9_bin_bank, gfx_menu_map10_bin_bank, gfx_menu_map11_bin_bank, gfx_menu_map13_bin_bank, gfx_menu_map12_bin_bank, gfx_menu_map7_bin_bank };
+static const unsigned char * const MenuMap[19] = { gfx_menu_map0_bin, gfx_menu_map1_bin, gfx_menu_map2_bin, gfx_menu_map3_bin, gfx_menu_map4_bin, gfx_menu_map5_bin, gfx_menu_map6_bin, gfx_menu_map7_bin, gfx_menu_map8_bin, gfx_menu_map9_bin, gfx_menu_map10_bin, gfx_menu_map11_bin, gfx_menu_map13_bin, gfx_menu_map12_bin, gfx_menu_map7_bin, gfx_menu_map14_bin, gfx_menu_map15_bin, gfx_menu_map16_bin, gfx_menu_map17_bin };
+static const unsigned char MenuMapBank[19] = { gfx_menu_map0_bin_bank, gfx_menu_map1_bin_bank, gfx_menu_map2_bin_bank, gfx_menu_map3_bin_bank, gfx_menu_map4_bin_bank, gfx_menu_map5_bin_bank, gfx_menu_map6_bin_bank, gfx_menu_map7_bin_bank, gfx_menu_map8_bin_bank, gfx_menu_map9_bin_bank, gfx_menu_map10_bin_bank, gfx_menu_map11_bin_bank, gfx_menu_map13_bin_bank, gfx_menu_map12_bin_bank, gfx_menu_map7_bin_bank, gfx_menu_map14_bin_bank, gfx_menu_map15_bin_bank, gfx_menu_map16_bin_bank, gfx_menu_map17_bin_bank };
 // gfx_menu_bits_bin: a pip that is lit, one that is not, then a sample of each
-// kind of trail, GFX_SAMPLE_W tiles long.
+// kind of trail, GFX_SAMPLE_W tiles long, and an arrow up and to the right.
 #define GFX_SAMPLE_W            8
 
 // ---- Arenas (see tools/arenas.py)
@@ -129,7 +133,7 @@ static const unsigned char MenuMapBank[15] = { gfx_menu_map0_bin_bank, gfx_menu_
 // The game keeps that index for every world tile in RAM, and when a cell
 // changes state it adds (new - old) * multiplier to the 2 or 4 tiles that
 // show the cell.
-#define ARENA_COUNT             15
+#define ARENA_COUNT             19
 #define ARENA_SMALL_COUNT       7
 #define ARENA_STRIDE            32
 #define ARENA_MAX_N             32
@@ -151,7 +155,7 @@ typedef struct {
     const unsigned char *info, *cells;
     unsigned char info_bank, cells_bank;
 } ArenaDef;
-static const ArenaDef Arenas[15] = {
+static const ArenaDef Arenas[19] = {
     { "OPEN", 16, 16, 10, 32, 24, 0, 0, 1, 0, 73, stage_0_info_bin, arena_s_open_cells_bin, stage_0_info_bin_bank, arena_s_open_cells_bin_bank },
     { "PILLARS", 16, 16, 10, 32, 24, 0, 0, 1, 0, 83, stage_1_info_bin, arena_s_pillars_cells_bin, stage_1_info_bin_bank, arena_s_pillars_cells_bin_bank },
     { "PITS", 16, 16, 10, 32, 24, 0, 0, 1, 0, 83, stage_2_info_bin, arena_s_pits_cells_bin, stage_2_info_bin_bank, arena_s_pits_cells_bin_bank },
@@ -167,12 +171,16 @@ static const ArenaDef Arenas[15] = {
     { "FORTRESS", 32, 34, 4, 66, 35, 1, 1, 2, 5, 91, stage_12_info_bin, arena_b_fortress_cells_bin, stage_12_info_bin_bank, arena_b_fortress_cells_bin_bank },
     { "BRIDGES", 32, 34, 4, 66, 35, 1, 1, 3, 6, 91, stage_13_info_bin, arena_b_bridges_cells_bin, stage_13_info_bin_bank, arena_b_bridges_cells_bin_bank },
     { "OPEN", 32, 34, 4, 66, 35, 1, 1, 3, 7, 73, stage_14_info_bin, arena_b_open_cells_bin, stage_14_info_bin_bank, arena_b_open_cells_bin_bank },
+    { "WINDMILL", 32, 34, 4, 66, 35, 1, 1, 2, 8, 87, stage_15_info_bin, arena_b_windmill_cells_bin, stage_15_info_bin_bank, arena_b_windmill_cells_bin_bank },
+    { "ISLANDS", 32, 34, 4, 66, 35, 1, 1, 3, 9, 87, stage_16_info_bin, arena_b_islands_cells_bin, stage_16_info_bin_bank, arena_b_islands_cells_bin_bank },
+    { "CANALS", 32, 34, 4, 66, 35, 1, 1, 3, 10, 85, stage_17_info_bin, arena_b_canals_cells_bin, stage_17_info_bin_bank, arena_b_canals_cells_bin_bank },
+    { "ARROWS", 32, 34, 4, 66, 35, 1, 1, 2, 11, 91, stage_18_info_bin, arena_b_arrows_cells_bin, stage_18_info_bin_bank, arena_b_arrows_cells_bin_bank },
 };
 // Start cell and heading (cx, cy, heading) for cycle slots 0..3, per arena size
 #define ARENA_MAX_CYCLES        4
 static const unsigned char ArenaStarts[2][4][3] = {
     { { 1, 13, 0 }, { 13, 1, 1 }, { 1, 3, 0 }, { 9, 1, 1 } },
-    { { 1, 21, 0 }, { 21, 1, 1 }, { 1, 9, 0 }, { 13, 1, 1 } },
+    { { 1, 21, 0 }, { 30, 10, 2 }, { 10, 1, 1 }, { 21, 30, 3 } },
 };
 #define ARENA_OPEN              0
 #define ARENA_PILLARS           1
@@ -189,5 +197,9 @@ static const unsigned char ArenaStarts[2][4][3] = {
 #define ARENA_BIG_FORTRESS_2    12
 #define ARENA_BIG_BRIDGES_3     13
 #define ARENA_BIG_OPEN_3        14
+#define ARENA_BIG_WINDMILL_2    15
+#define ARENA_BIG_ISLANDS_3     16
+#define ARENA_BIG_CANALS_3      17
+#define ARENA_BIG_ARROWS_2      18
 
 #endif

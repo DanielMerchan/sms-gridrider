@@ -23,14 +23,15 @@ emulator capture.*
 
 | Mode | Players | What happens |
 |------|---------|--------------|
-| **Campaign** | 1 | 8 levels on big 32x32 arenas, about four screens in area: the view scrolls to follow your cycle. Each level sets the arena and the rivals you face (1 to 3 of them, of different types). You pick your own machine and the level to start from. 3 lives; crash and you replay the level. |
+| **Campaign** | 1 | 12 levels on big 32x32 arenas, about four screens in area: the view scrolls to follow your cycle. Each level sets the arena and the rivals you face (1 to 3 of them, of different types). You pick your own machine and the level to start from. 3 lives; crash and you replay the level. |
 | **VS CPU** | 1 | The versus game below against a CPU rival you choose. |
 | **2P Versus** | 2 | Both players pick a machine and one of the 16x16 arenas, which fit on one screen so both players are always in view. The survivor of each round scores; first to 5 wins. A double crash is a draw. |
 
-Every cycle starts in front of a door in one of the two far walls (a lit pad
-on top of the wall with a doorway below it) and rides out into the arena:
-player 1 from the left wall, player 2 or the first CPU cycle from the right
-wall, and any further CPU cycles from a second door on each.
+Every cycle starts at a wall and rides out into the arena; on the two far walls
+there is a door behind it (a lit pad on top of the wall with a doorway below it).
+In versus, player 1 comes from the left wall and player 2 from the right one. In
+the campaign everybody has a side of the arena of their own, a quarter turn
+apart, and the first rival starts opposite you.
 
 In the campaign a CPU cycle that is off the screen is shown as a small
 diamond of its colour on the screen edge, in its direction. The level, arena name and lives
@@ -46,7 +47,7 @@ wears the colour of the machine, the same for its trail.
 |------|---------|-------|-------|--------|
 | STRIKER | light cycle | normal | solid | orange |
 | SPRINTER | dart | fast | solid | red |
-| PHANTOM | saucer | a little faster than normal | fades: only the last 20 cells stay | violet |
+| PHANTOM | saucer | a little faster than normal | fades: only the last 28 cells stay | violet |
 | PULSER | tank | a little faster than normal | dashed: every third cell is left open | green |
 | SHIFTER | hopper | normal | solid, but it can side-jump: one cell forward and one sideways in a single move, keeping its heading | pink |
 
@@ -56,13 +57,16 @@ Each type has a temperament when the CPU rides it:
 
 | Type | How it plays |
 |------|--------------|
-| STRIKER | comes straight for you |
-| SPRINTER | heads for a point in front of you, and boosts to cut you off |
-| PHANTOM | minds its own business until you are near, then cuts in |
-| PULSER | never hunts: hugs walls and trails and waits for your mistake |
-| SHIFTER | comes for you, jumping over what is in the way |
+| STRIKER | comes straight for its prey |
+| SPRINTER | heads for a point in front of its prey, and boosts to cut it off |
+| PHANTOM | minds its own business until its prey is near, then cuts in |
+| PULSER | never hunts: hugs walls and trails and waits for a mistake |
+| SHIFTER | comes for its prey, jumping over what is in the way |
 
-They hunt more keenly level by level (`hunt` in `Levels[]`).
+The prey is whoever is nearest, you or another rival: they are rivals of each
+other too. They swerve rather than meet anybody head-on, and look for a way out
+before they turn into a tight corner. Each level sets how keenly they hunt (`hunt`
+in `Levels[]`).
 
 ### Boost
 
@@ -76,13 +80,17 @@ trail right beside you. Run it dry and it blinks until it has recovered.
 | # | Arena | Rivals |
 |---|-------|--------|
 | 1 | Open | Striker |
-| 2 | Pillars | Pulser |
-| 3 | Pits | Striker, Shifter |
-| 4 | Cross | Phantom, Striker |
-| 5 | Gates | Sprinter, Pulser |
-| 6 | Fortress | Shifter, Pulser |
-| 7 | Bridges | Striker, Pulser, Shifter |
-| 8 | Open | Sprinter, Phantom, Striker |
+| 2 | Pillars | Sprinter |
+| 3 | Pits | Shifter, Striker |
+| 4 | Cross | Sprinter, Striker |
+| 5 | Windmill | Striker, Pulser |
+| 6 | Gates | Shifter, Pulser |
+| 7 | Arrows | Shifter, Striker |
+| 8 | Fortress | Sprinter, Pulser |
+| 9 | Islands | Sprinter, Striker, Shifter |
+| 10 | Canals | Sprinter, Striker, Shifter |
+| 11 | Bridges | Shifter, Pulser, Striker |
+| 12 | Open | Sprinter, Striker, Phantom |
 
 The campaign uses the big version of each arena. Levels are a table at the
 top of `game/common.h` (`Levels[]`), so they are easy to reorder or extend.
@@ -114,8 +122,8 @@ half of a cell applies at once; later than that it applies at the next cell.
 The console's Pause button stops and resumes the game.
 
 The menu's top line chooses the game. The campaign then asks for your machine and
-the level, any of the eight; versus asks for both riders and the arena. What the pad is changing is
-yellow, between arrows.
+the level, any of the twelve; versus asks for both riders and the arena. What the pad is changing is
+on a blue bar, between arrows.
 
 Player 1 uses controller 1, player 2 uses controller 2. In Emulicious the keys
 are set under *Options > Input*.
@@ -165,7 +173,8 @@ game/           the game and build.sh (output: game/gridrider.sms)
   arena.c         trail painting and cycle positions
   scroll.c        tilemap streaming, camera, HUD
   cycles.c        rounds, steering, CPU cycles, movement, cycle sprites
-  menus.c         title, menu, end of round / match
+  intro.c         the opening: the cats, and four riders crossing the dark
+  menus.c         title, demo, menu, end of round / match
 tools/          art pipeline (Python)
   sms.py          palette, shared constants, PNG reader/writer
   gen_art.py      draws sprites, font and HUD as PNGs in resources/gen/
@@ -243,7 +252,7 @@ being replaced.
 
 Arena data lives in banked ROM: the class of every tile and the tables of tile
 pictures (`assets/stage_*.bin`) and the cell grid (`assets/arena_*.bin`). The
-game fills about 190 KB of a 256 KB ROM.
+game fills about 300 KB of a 512 KB ROM.
 
 The CPU cycles plan their next move a few frames before they reach a cell,
 each on a different frame, so that several of them never have to look around
@@ -275,12 +284,17 @@ step.
 
 ## Title and menu
 
+The opening (`game/intro.c`, any button skips it) shows the cats of the last
+screen and then four riders whose trails are four tiles each, repeated. Left
+alone for 15 seconds, the title gives way to a demo: the game plays a level by
+itself, another one each time.
+
 The title screen is a picture (`resources/manual/title.png`) with sixteen colours
 of its own, loaded only while it is shown: 310 tiles, with the sky and the floor
 made of a few that repeat. What moves costs only palette entries: the ears and
 the grid pulse, and the giant cat blinks. The prompt blinks too.
 
-Clearing level 8 brings up a last picture, RetroCodeCats' two cats
+Clearing level 12 brings up a last picture, RetroCodeCats' two cats
 (`resources/manual/ending.png`), made like the title screen. `AUTOTEST=end` shows it.
 
 The menu shows what you are choosing: a picture of the machine with its speed and a

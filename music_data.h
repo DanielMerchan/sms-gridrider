@@ -16,6 +16,10 @@ static const unsigned char MusicGame0[] = { 25, 2, 0, 2, 28, 2, 0, 2, 32, 4, 0, 
 static const unsigned char MusicGame1[] = { 1, 2, 1, 2, 13, 2, 1, 2, 1, 2, 13, 2, 1, 2, 13, 2, 1, 2, 1, 2, 13, 2, 1, 2, 1, 2, 13, 2, 1, 2, 13, 2, 4, 2, 4, 2, 16, 2, 4, 2, 4, 2, 16, 2, 4, 2, 16, 2, 6, 2, 6, 2, 18, 2, 6, 2, 6, 2, 18, 2, 6, 2, 18, 2, 1, 2, 1, 2, 13, 2, 1, 2, 1, 2, 13, 2, 1, 2, 13, 2, 1, 2, 1, 2, 13, 2, 1, 2, 1, 2, 13, 2, 1, 2, 13, 2, 9, 2, 9, 2, 21, 2, 9, 2, 9, 2, 21, 2, 9, 2, 21, 2, 8, 2, 8, 2, 20, 2, 8, 2, 8, 2, 20, 2, 8, 2, 20, 2, 255 };
 static const unsigned char MusicGame2[] = { 0, 16, 255 };
 static const unsigned char MusicGame3[] = { 1, 2, 1, 2, 2, 2, 1, 2, 1, 2, 1, 2, 2, 2, 1, 2, 255 };
+static const unsigned char MusicIntro0[] = { 25, 4, 28, 4, 32, 8, 30, 4, 32, 4, 25, 8, 25, 2, 25, 2, 28, 2, 25, 2, 30, 2, 25, 2, 32, 2, 25, 2, 35, 2, 32, 2, 37, 6, 255 };
+static const unsigned char MusicIntro1[] = { 1, 16, 9, 8, 8, 8, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 6, 255 };
+static const unsigned char MusicIntro2[] = { 0, 16, 28, 8, 27, 8, 0, 20, 32, 6, 255 };
+static const unsigned char MusicIntro3[] = { 0, 32, 1, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 2, 6, 255 };
 static const unsigned char MusicClear0[] = { 28, 2, 32, 2, 35, 2, 40, 4, 35, 2, 40, 6, 255 };
 static const unsigned char MusicClear1[] = { 4, 4, 11, 4, 16, 10, 255 };
 static const unsigned char MusicClear2[] = { 0, 18, 255 };
@@ -34,9 +38,10 @@ static const unsigned char MusicOver2[] = { 0, 26, 255 };
 static const unsigned char MusicOver3[] = { 0, 26, 255 };
 
 typedef struct { unsigned char tempo, loop; const unsigned char *track[4]; } Song;
-static const Song Songs[6] = {
+static const Song Songs[7] = {
     { 7, 1, { MusicTitle0, MusicTitle1, MusicTitle2, MusicTitle3 } },
     { 6, 1, { MusicGame0, MusicGame1, MusicGame2, MusicGame3 } },
+    { 5, 0, { MusicIntro0, MusicIntro1, MusicIntro2, MusicIntro3 } },
     { 5, 0, { MusicClear0, MusicClear1, MusicClear2, MusicClear3 } },
     { 5, 0, { MusicFail0, MusicFail1, MusicFail2, MusicFail3 } },
     { 5, 0, { MusicWin0, MusicWin1, MusicWin2, MusicWin3 } },
@@ -44,9 +49,10 @@ static const Song Songs[6] = {
 };
 #define SONG_TITLE    0
 #define SONG_GAME     1
-#define SONG_CLEAR    2
-#define SONG_FAIL     3
-#define SONG_WIN      4
-#define SONG_OVER     5
+#define SONG_INTRO    2
+#define SONG_CLEAR    3
+#define SONG_FAIL     4
+#define SONG_WIN      5
+#define SONG_OVER     6
 
 #endif

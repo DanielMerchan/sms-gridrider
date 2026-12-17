@@ -152,7 +152,7 @@ static void draw_hud(void) {
         print_digit(28, 1, Score[1]);
     } else {
         print_at(2, 1, "LEVEL");
-        print_digit(8, 1, Level_ + 1);
+        print_number(8, 1, Level_ + 1);
         print_at(23, 1, "LIVES");
         print_digit(29, 1, Lives);
     }
@@ -162,11 +162,11 @@ static void draw_hud(void) {
 #ifdef AUTOTEST
     // In hexadecimal: slow frames, frames played, rounds won and lost,
     // average and latest end of a frame's work (scanline), lowest stack address.
-    StackLow = (const unsigned char *)0xDB00;
+    StackLow = (const unsigned char *)STACK_FLOOR;
     while (*StackLow == 0xA5) StackLow++;
-    print_hex(1, Overruns);
+    print_hex(1, ((unsigned int)Won << 8) | Lost);  // the energy bar may cover this one
     print_hex(6, PlayFrames);
-    print_hex(11, ((unsigned int)Won << 8) | Lost);
+    print_hex(11, Overruns);
     print_hex(16, PlayFrames > Overruns ? (unsigned int)((LineSum << 4) / (PlayFrames - Overruns)) : 0);
     print_hex(21, EndLineMax);
     print_hex(26, (unsigned int)StackLow);

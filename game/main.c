@@ -2,7 +2,7 @@
 //
 // Cycles race over a walled grid, each leaving a trail behind. Touch a wall,
 // a pit, a trail or another cycle and you crash.
-//   CAMPAIGN   1 player, 8 levels; each level sets the arena and the CPU
+//   CAMPAIGN   1 player, 12 levels; each level sets the arena and the CPU
 //              cycles (1 to 3 of them, of different types). 3 lives.
 //              Boost energy comes back fastest beside walls and trails.
 //   VS CPU     the versus game below, against a CPU cycle.
@@ -32,6 +32,7 @@
 #include "arena.c"       // trail painting into the arena picture, and cycle pixel positions
 #include "scroll.c"      // tilemap streaming, the camera, arena drawing and the HUD
 #include "cycles.c"      // rounds, steering, CPU cycles, movement and cycle sprites
+#include "intro.c"       // the opening: RetroCodeCats present, and four riders
 #include "menus.c"       // title screen, menu, and what happens when a round or match ends
 
 // The console's Pause button: everything stops until it is pressed again.
@@ -69,12 +70,13 @@ void main(void) {
     // Fill the free RAM between the variables and the stack with a pattern;
     // what is missing from it later is how deep the stack has been. (The top
     // 64 bytes are left alone: this function is using them.)
-    unsigned char *free = (unsigned char *)0xDB00;
+    unsigned char *free = (unsigned char *)STACK_FLOOR;
     do *free++ = 0xA5; while (free != (unsigned char *)0xDFB0);
 #endif
     SMS_displayOff();
     sfx_init();
     TilesLoaded = 0xFF;
+    TextFont = TILE_FONT;
     SMS_setSpriteMode(SPRITEMODE_TALL);
     SMS_useFirstHalfTilesforSprites(1);
     SMS_mapROMBank(gfx_bg_pal_bin_bank);
@@ -106,6 +108,7 @@ void main(void) {
     if (OptVersus) MenuRow = 2;
     show_menu();
 #else
+    show_intro();
     show_title();
 #endif
 
@@ -151,6 +154,10 @@ void main(void) {
         Held = SMS_getKeysStatus();
         Frame++;
         CHK(0);
+        if (Demo) {
+            if (Keys & (PORT_A_KEY_1 | PORT_A_KEY_2)) { end_demo(); show_menu(); continue; }
+            if (--IdleTime == 0) { end_demo(); show_title(); continue; }
+        }
 
         switch (State) {
         case ST_TITLE:
@@ -163,6 +170,7 @@ void main(void) {
                 }
             }
             if (Keys & (PORT_A_KEY_1 | PORT_A_KEY_2)) show_menu();
+            else if (--IdleTime == 0) start_demo();
             break;
 
         case ST_MENU:
@@ -223,4 +231,4 @@ void main(void) {
 
 SMS_EMBED_SEGA_ROM_HEADER(9999, 0);
 SMS_EMBED_SDSC_HEADER_AUTO_DATE(1, 0, "RetroCodeCats", "Gridrider",
-                                "Isometric trail game: 8-level campaign and versus");
+                                "Isometric trail game: 12-level campaign and versus");

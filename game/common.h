@@ -7,6 +7,8 @@
 #define TAIL_MAX       32
 #define MAX_CYC        ARENA_MAX_CYCLES
 #define PAUSE_ROW      11
+#define TITLE_IDLE     900      // frames at the title before the game plays by itself
+#define DEMO_TIME      1800     // and for how long it does
 
 // Boost energy, 0..255. Boosting burns it; every cell ridden gives a little
 // back, and a lot more with a wall or a trail right beside the cycle.
@@ -46,7 +48,7 @@ typedef struct {
 static const CycleType CycleTypes[GFX_CYCLE_TYPES] = {
     { "STRIKER",  "THE CLASSIC. NO SURPRISES.",  10, TRAIL_SOLID, 0,  0 },
     { "SPRINTER", "THE FASTEST. MIND THE WALLS.",      7,  TRAIL_SOLID, 0,  0 },
-    { "PHANTOM",  "ITS TRAIL FADES BEHIND IT",   9,  TRAIL_FADE,  20, 0 },
+    { "PHANTOM",  "ITS TRAIL FADES BEHIND IT",   9,  TRAIL_FADE,  28, 0 },
     { "PULSER",   "GAPS IN ITS TRAIL TO SLIP BY",          9,  TRAIL_DASH,  0,  0 },
     { "SHIFTER",  "BUTTON 2 + ARROW: JUMPS ASIDE",  10, TRAIL_SOLID, 0,  1 },
 };
@@ -57,20 +59,24 @@ static const CycleType CycleTypes[GFX_CYCLE_TYPES] = {
 // type is also the colour.
 typedef struct {
     unsigned char arena;
-    unsigned char hunt;
+    unsigned char hunt;                 // 0-7: how often they go for their prey
     unsigned char count;
     unsigned char type[MAX_CYC - 1];
 } Level;
 
 static const Level Levels[] = {
-    { ARENA_BIG_OPEN,       3, 1, { TYPE_STRIKER,  0, 0 } },
-    { ARENA_BIG_PILLARS,    2, 1, { TYPE_PULSER,   0, 0 } },
-    { ARENA_BIG_PITS_2,     4, 2, { TYPE_STRIKER,  TYPE_SHIFTER, 0 } },
-    { ARENA_BIG_CROSS_2,    5, 2, { TYPE_PHANTOM,  TYPE_STRIKER, 0 } },
-    { ARENA_BIG_GATES_2,    6, 2, { TYPE_SPRINTER, TYPE_PULSER, 0 } },
-    { ARENA_BIG_FORTRESS_2, 6, 2, { TYPE_SHIFTER,  TYPE_PULSER, 0 } },
-    { ARENA_BIG_BRIDGES_3,  7, 3, { TYPE_STRIKER,  TYPE_PULSER, TYPE_SHIFTER } },
-    { ARENA_BIG_OPEN_3,     8, 3, { TYPE_SPRINTER, TYPE_PHANTOM, TYPE_STRIKER } },
+    { ARENA_BIG_OPEN,       4, 1, { TYPE_STRIKER, 0, 0 } },
+    { ARENA_BIG_PILLARS,    4, 1, { TYPE_SPRINTER, 0, 0 } },
+    { ARENA_BIG_PITS_2,     4, 2, { TYPE_SHIFTER, TYPE_STRIKER, 0 } },
+    { ARENA_BIG_CROSS_2,    4, 2, { TYPE_SPRINTER, TYPE_STRIKER, 0 } },
+    { ARENA_BIG_WINDMILL_2, 7, 2, { TYPE_STRIKER, TYPE_PULSER, 0 } },
+    { ARENA_BIG_GATES_2,    4, 2, { TYPE_SHIFTER, TYPE_PULSER, 0 } },
+    { ARENA_BIG_ARROWS_2,   4, 2, { TYPE_SHIFTER, TYPE_STRIKER, 0 } },
+    { ARENA_BIG_FORTRESS_2, 7, 2, { TYPE_SPRINTER, TYPE_PULSER, 0 } },
+    { ARENA_BIG_ISLANDS_3,  4, 3, { TYPE_SPRINTER, TYPE_STRIKER, TYPE_SHIFTER } },
+    { ARENA_BIG_CANALS_3,   4, 3, { TYPE_SPRINTER, TYPE_STRIKER, TYPE_SHIFTER } },
+    { ARENA_BIG_BRIDGES_3,  4, 3, { TYPE_SHIFTER, TYPE_PULSER, TYPE_STRIKER } },
+    { ARENA_BIG_OPEN_3,     7, 3, { TYPE_SPRINTER, TYPE_STRIKER, TYPE_PHANTOM } },
 };
 #define VERSUS_HUNT  6          // the CPU rival in a one-player versus match
 #define LEVEL_COUNT (sizeof(Levels) / sizeof(Levels[0]))
@@ -90,6 +96,12 @@ static unsigned char OptLevel;                      // campaign: level to start 
 static unsigned char OptArena;                      // versus only
 static unsigned char OptType[2];                    // player 1, player 2
 static unsigned char MenuRow;
+
+// ---- nobody is playing: the title waits a while, then the game plays by itself
+static unsigned char Demo;
+static unsigned char DemoLevel;                     // level of the next demo
+static unsigned char DemoType;                      // the machine chosen in the menu, kept meanwhile
+static unsigned int IdleTime;                       // frames left of the title, or of the demo
 
 // ---- match
 static unsigned char Arena;
@@ -139,6 +151,9 @@ static unsigned char CycEnergy[MAX_CYC];            // boost energy left
 static unsigned char CycTired[MAX_CYC];             // ran out: no boost for now (see BOOST_MIN)
 static unsigned char CycThought[MAX_CYC];           // CPU: next move already planned
 static unsigned char Hunt;                          // Level.hunt of this round
+static unsigned char TurnSide[MAX_CYC];             // CPU: heading before its last turn, and CycCount then
+static unsigned char TurnAt[MAX_CYC];
+static unsigned char Prey[MAX_CYC];                 // who each CPU cycle is after: the nearest one
 static unsigned char CycSteps[MAX_CYC];             // frames per cell
 static unsigned char CycCount[MAX_CYC];             // cells travelled
 static int CycBX[MAX_CYC], CycBY[MAX_CYC];          // world pixel position of the current cell
@@ -160,6 +175,7 @@ static unsigned char Frame;
 static unsigned char Pal, PalTick, ExtraStep;       // 50 Hz consoles: see main()
 static unsigned int Keys;                           // pressed this frame
 static unsigned int Held;                           // down right now
+static unsigned int TextFont;                       // first tile of the font they use
 static unsigned int TextAttr;                       // OR-ed into the tiles print_at() writes
 static unsigned int Seed;
 
@@ -179,6 +195,7 @@ static unsigned char AnimNeon, AnimGrid;            // palette animation steps
 // Test builds measure themselves and print the figures on the READY screen
 // (draw_hud): frames that took longer than
 // one VBlank period, the scanlines a frame's work takes, how deep the stack went.
+#define STACK_FLOOR 0xDC00                          // above the last variable (s__HEAP in main.map)
 static volatile unsigned char Ticks;
 static unsigned char LastTick;
 static unsigned int Overruns, PlayFrames;

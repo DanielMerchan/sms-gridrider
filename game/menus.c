@@ -8,7 +8,7 @@ static void show_title(void) {
     camera_reset();
     TilesLoaded = 0xFF;                             // the title's tiles replace the arena's
     SMS_mapROMBank(gfx_title_pal_bin_bank);         // it has its own sixteen colours
-    SMS_loadBGPalette(gfx_title_pal_bin);
+    fade_palette(gfx_title_pal_bin, 0);
     music_play(SONG_TITLE);
     SMS_mapROMBank(gfx_title_tiles_a_bin_bank);
     SMS_loadTiles(gfx_title_tiles_a_bin, GFX_SET_A_TILE, gfx_title_tiles_a_bin_size);
@@ -19,26 +19,39 @@ static void show_title(void) {
     SMS_mapROMBank(gfx_title_map_bin_bank);
     SMS_loadTileMap(0, 0, gfx_title_map_bin, gfx_title_map_bin_size);
     SMS_displayOn();
+    fade(gfx_title_pal_bin, gfx_title_pal_bin_bank, 1);
+    SMS_mapROMBank(gfx_title_pal_bin_bank);         // (a button may have cut it short)
+    SMS_loadBGPalette(gfx_title_pal_bin);
     State = ST_TITLE;
+    IdleTime = TITLE_IDLE;
+}
+
+// Nobody presses anything at the title: the game plays a level by itself, the
+// next one each time.
+static void start_demo(void) {
+    Demo = 1;
+    DemoType = OptType[0];                          // it tries the machines too
+    OptType[0] = (DemoType + DemoLevel) % GFX_CYCLE_TYPES;
+    OptVersus = OptCpu = 0;
+    Level_ = DemoLevel;
+    if (++DemoLevel == LEVEL_COUNT) DemoLevel = 0;
+    Lives = 1;
+    IdleTime = DEMO_TIME;
+    start_round();
+}
+
+static void end_demo(void) {
+    Demo = 0;
+    music_stop();
+    OptType[0] = DemoType;
 }
 
 // The campaign is won: the two cats, and their thanks. whole: it was played
 // from the first level.
 static void show_ending(unsigned char whole) {
-    SMS_displayOff();
-    hide_sprites();
-    camera_reset();
-    TilesLoaded = 0xFF;
+    load_cats();
     SMS_mapROMBank(gfx_ending_pal_bin_bank);
     SMS_loadBGPalette(gfx_ending_pal_bin);
-    SMS_mapROMBank(gfx_ending_tiles_a_bin_bank);
-    SMS_loadTiles(gfx_ending_tiles_a_bin, GFX_SET_A_TILE, gfx_ending_tiles_a_bin_size);
-#if GFX_ENDING_HAS_B
-    SMS_mapROMBank(gfx_ending_tiles_b_bin_bank);
-    SMS_loadTiles(gfx_ending_tiles_b_bin, GFX_SET_B_TILE, gfx_ending_tiles_b_bin_size);
-#endif
-    SMS_mapROMBank(gfx_ending_map_bin_bank);
-    SMS_loadTileMap(0, 0, gfx_ending_map_bin, gfx_ending_map_bin_size);
     print_centred(18, whole ? "YOU RULE THE GRID" : "NOW PLAY IT FROM LEVEL 1!");
     music_stop();
     music_play(SONG_WIN);
@@ -51,7 +64,7 @@ static void show_ending(unsigned char whole) {
 // Along the top, the three games. Under them, in the campaign, a picture of
 // your machine with its speed and trail, then the level with its map and the
 // rivals waiting there; in versus, both riders face to face over the arena.
-// What the pad changes is yellow, between arrows.
+// What the pad changes is on a blue bar, between arrows; labels are cyan.
 #define ROW_GAME   0
 #define ROW_P1     1
 #define ROW_P2     2
@@ -68,7 +81,16 @@ static const unsigned char MenuRows[2][4] = {       // in the order the pad visi
 #define MENU_PIC1_TILE  GFX_SET_A_TILE
 #define MENU_MAP_TILE   (MENU_PIC1_TILE + GFX_PIC_W * GFX_PIC_H)
 #define MENU_BITS_TILE  (MENU_MAP_TILE + GFX_MAP_W * GFX_MAP_H)
+#define MENU_ARROW_TILE (MENU_BITS_TILE + 2 + 3 * GFX_SAMPLE_W)
 #define MENU_PIC2_TILE  GFX_SET_B_TILE
+#define FONT_BAR        (MENU_PIC2_TILE + GFX_PIC_W * GFX_PIC_H)
+#define FONT_LABEL      (FONT_BAR + GFX_FONT_TILES)
+
+static void label(unsigned char x, unsigned char y, const char *s) {
+    TextFont = FONT_LABEL;
+    print_at(x, y, s);
+    TextFont = TILE_FONT;
+}
 
 static void menu_line(unsigned char y) {
     fill_screen_row(y, TILE_HUD_EDGE_H);
@@ -90,17 +112,17 @@ static void put_picture(unsigned char x, unsigned char y, unsigned char w, unsig
         }
 }
 
-// A value between arrows; yellow, with the arrows, while the pad is on it.
+// A value, on a bar between arrows while the pad is on it. Leaves TextFont as
+// it is, for callers that add to it.
 static void menu_value(unsigned char x, unsigned char y, unsigned char width, const char *s, unsigned char on) {
     unsigned char i;
+    TextFont = on ? FONT_BAR : TILE_FONT;
     for (i = 0; i < width + 4; i++) print_at(x + i, y, " ");
     if (on) {
-        TextAttr = TILE_USE_SPRITE_PALETTE;
         print_at(x, y, "<");
         print_at(x + width + 3, y, ">");
     }
     print_at(x + 2, y, s);
-    TextAttr = 0;
 }
 
 static void draw_games(void) {
@@ -109,11 +131,11 @@ static void draw_games(void) {
     unsigned char g, i, chosen = OptVersus ? (OptCpu ? 1 : 2) : 0;
     clear_row(2);
     for (g = 0; g < 3; g++) {
-        if (g == chosen && CURSOR == ROW_GAME) TextAttr = TILE_USE_SPRITE_PALETTE;
+        if (g == chosen && CURSOR == ROW_GAME) TextFont = FONT_BAR;
         print_at(at[g] - 1, 1, g == chosen && CURSOR == ROW_GAME ? "<" : " ");
         print_at(at[g], 1, name[g]);
         print_at(at[g] + width[g], 1, g == chosen && CURSOR == ROW_GAME ? ">" : " ");
-        TextAttr = 0;
+        TextFont = TILE_FONT;
         if (g == chosen)
             for (i = 0; i < width[g]; i++) {        // the chosen one is underlined
                 SMS_setNextTileatXY(at[g] + i, 2);
@@ -143,9 +165,11 @@ static void draw_p1(void) {
     load_picture(OptType[0], MENU_PIC1_TILE);
     if (OptVersus) {
         menu_value(1, 11, 8, CycleTypes[OptType[0]].name, CURSOR == ROW_P1);
+        TextFont = TILE_FONT;
         draw_figures(3, 12, OptType[0], 0);
     } else {
         menu_value(14, 5, 8, CycleTypes[OptType[0]].name, CURSOR == ROW_P1);
+        TextFont = TILE_FONT;
         draw_figures(22, 7, OptType[0], 0);
         clear_row(11);
         print_centred(11, CycleTypes[OptType[0]].hint);
@@ -153,7 +177,7 @@ static void draw_p1(void) {
 }
 
 // The other rider of a versus match, in its colour: the sprite palette becomes
-// the background's with another hue (and yellow for the chosen text).
+// the background's with another hue.
 static void draw_p2(void) {
     const unsigned char *tone = TypeColours[OptType[1]];
     load_picture(OptType[1], MENU_PIC2_TILE);
@@ -161,6 +185,7 @@ static void draw_p2(void) {
     SMS_setSpritePaletteColor(7, tone[1]);
     SMS_setSpritePaletteColor(8, tone[2]);
     menu_value(19, 11, 8, CycleTypes[OptType[1]].name, CURSOR == ROW_P2);
+    TextFont = TILE_FONT;
     draw_figures(21, 12, OptType[1], TILE_USE_SPRITE_PALETTE);
 }
 
@@ -174,10 +199,9 @@ static void draw_level(void) {
     unsigned char i;
     load_map(lv->arena);
     menu_value(14, 15, 10, "", CURSOR == ROW_LEVEL);
-    if (CURSOR == ROW_LEVEL) TextAttr = TILE_USE_SPRITE_PALETTE;
-    print_digit(16, 15, OptLevel + 1);
-    print_at(18, 15, Arenas[lv->arena].name);
-    TextAttr = 0;
+    print_number(16, 15, OptLevel + 1);
+    print_at(19, 15, Arenas[lv->arena].name);
+    TextFont = TILE_FONT;
     NumCyc = lv->count;                             // the rivals: sprites 0..2
     for (i = 0; i < NumCyc; i++) {
         set_art(i, i + 2, lv->type[i]);
@@ -187,10 +211,8 @@ static void draw_level(void) {
 
 static void draw_arena_choice(void) {
     load_map(OptArena);
-    menu_value(10, 19, 8, "", CURSOR == ROW_ARENA);
-    if (CURSOR == ROW_ARENA) TextAttr = TILE_USE_SPRITE_PALETTE;
-    print_centred(19, Arenas[OptArena].name);
-    TextAttr = 0;
+    menu_value(20, 17, 8, Arenas[OptArena].name, CURSOR == ROW_ARENA);
+    TextFont = TILE_FONT;
 }
 
 // One of the rows, by its ROW_ number.
@@ -219,46 +241,47 @@ static void show_menu(void) {
     if (OptVersus) {
         SMS_loadSpritePalette(gfx_bg_pal_bin);
         SMS_setSpritePaletteColor(2, 0x3F);
-        SMS_setSpritePaletteColor(GFX_TEXT_INDEX, 0x0F);
     } else {
         SMS_mapROMBank(gfx_spr_pal_bin_bank);
         SMS_loadSpritePalette(gfx_spr_pal_bin);
     }
     SMS_mapROMBank(gfx_menu_bits_bin_bank);
     SMS_loadTiles(gfx_menu_bits_bin, MENU_BITS_TILE, gfx_menu_bits_bin_size);
+    SMS_mapROMBank(gfx_menu_fonts_bin_bank);
+    SMS_loadTiles(gfx_menu_fonts_bin, FONT_BAR, gfx_menu_fonts_bin_size);
     music_play(SONG_TITLE);
 
     put_picture(1, 4, GFX_PIC_W, GFX_PIC_H, MENU_PIC1_TILE, 0);
     if (OptVersus) {
         put_picture(22, 4, GFX_PIC_W, GFX_PIC_H, MENU_PIC2_TILE, TILE_USE_SPRITE_PALETTE | TILE_FLIPPED_X);
-        print_at(3, 3, "PLAYER 1");
-        print_at(OptCpu ? 24 : 21, 3, OptCpu ? "RIVAL" : "PLAYER 2");
+        label(3, 3, "PLAYER 1");
+        label(OptCpu ? 24 : 21, 3, OptCpu ? "RIVAL" : "PLAYER 2");
         print_at(15, 7, "VS");
-        print_at(13, 12, "SPEED");
-        print_at(13, 14, "TRAIL");
+        label(13, 12, "SPEED");
+        label(13, 14, "TRAIL");
         put_picture(12, 15, GFX_MAP_W, GFX_MAP_H, MENU_MAP_TILE, 0);
-        print_at(5, 17, "ARENA");
+        label(6, 17, "ARENA");
     } else {
-        print_at(14, 3, "YOUR MACHINE");
-        print_at(16, 7, "SPEED");
-        print_at(16, 9, "TRAIL");
+        label(14, 3, "YOUR MACHINE");
+        label(16, 7, "SPEED");
+        label(16, 9, "TRAIL");
         menu_line(12);
         put_picture(2, 14, GFX_MAP_W, GFX_MAP_H, MENU_MAP_TILE, 0);
-        print_at(14, 13, "LEVEL");
-        print_at(14, 17, "RIVALS");
+        label(14, 13, "LEVEL");
+        label(14, 17, "RIVALS");
     }
-    // How the pad steers: each arrow sits at the end of the diagonal it rides
-    // along. The font has no backslash; it is the slash, mirrored.
-    menu_line(20);
-    print_at(5, 21, "UP");
-    print_at(9, 21, "/ RIGHT");
-    print_at(3, 22, "LEFT /");
-    print_at(11, 22, "DOWN");
-    TextAttr = TILE_FLIPPED_X;
-    print_at(8, 21, "/");
-    print_at(9, 22, "/");
-    TextAttr = 0;
-    print_at(18, 22, "1: GO / BOOST");
+    // How the pad steers: each direction beside the diagonal it rides along.
+    menu_line(19);
+    print_at(5, 20, "UP");
+    print_at(12, 20, "RIGHT");
+    print_at(3, 22, "LEFT");
+    print_at(12, 22, "DOWN");
+    put_picture(8, 20, 1, 1, MENU_ARROW_TILE, TILE_FLIPPED_X);
+    put_picture(10, 20, 1, 1, MENU_ARROW_TILE, 0);
+    put_picture(8, 22, 1, 1, MENU_ARROW_TILE, TILE_FLIPPED_X | TILE_FLIPPED_Y);
+    put_picture(10, 22, 1, 1, MENU_ARROW_TILE, TILE_FLIPPED_Y);
+    label(19, 20, "BUTTON 1");
+    print_at(19, 22, "GO / BOOST");
     for (i = 0; i < MENU_ROWS; i++) draw_row(MenuRows[OptVersus][i]);
     SMS_displayOn();
     State = ST_MENU;
@@ -328,6 +351,11 @@ static void end_round(void) {
 #ifdef AUTOTEST
     if (CycAlive[0]) Won++; else Lost++;
 #endif
+    if (Demo) {
+        end_demo();
+        show_title();
+        return;
+    }
     if (OptVersus) {
         // The survivor scores; a double crash is a draw.
         if (CycAlive[0]) Score[0]++;

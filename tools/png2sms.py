@@ -116,6 +116,20 @@ def load(name, w=None, h=None, palette_rgb=None):
     return img
 
 
+def intro_trails():
+    """The trails of the opening: a piece of 16x16 pixels that repeats 16 to the
+    right and 8 down, for player 1 and for each rival slot."""
+    tiles = []
+    for colour in (7, 9, 10, 11):
+        img = [[0] * 16 for _ in range(16)]
+        for x in range(16):
+            for d in range(8):
+                light = d in (3, 4) and 4 <= x < 12
+                img[x // 2 + d][x] = 13 if d in (0, 7) else 5 if light else colour
+        tiles += tiles_of(img)
+    return tiles
+
+
 def encode_tile(tile):
     """8x8 indices -> 32 bytes, 4 bitplanes per row, leftmost pixel in bit 7."""
     out = bytearray()
@@ -191,7 +205,17 @@ def menu_bits():
             for y, ink in enumerate((0, 8, 8, 7, 7, 7, 6, 0)):
                 strip[y][x] = 2 if y == 3 and x % 8 in (3, 4, 5) else ink
         out += tiles_of(strip)
+    # an arrow pointing up and to the right, for the controls
+    arrow = ["...#####", "....####", "...#####", "..###.##", ".###...#", "###.....", "##......", "........"]
+    out.append([[4 if c == "#" else 0 for c in row] for row in arrow])
     return out
+
+
+def menu_fonts(font):
+    """The font again, twice: white on a blue bar, for the chosen row, and in
+    cyan, for the labels."""
+    return ([[[6 if c == 0 else c for c in row] for row in t] for t in font]
+            + [recolour(t, {5: 4}) for t in font])
 
 
 def arena_map(arena):
@@ -326,6 +350,8 @@ def main():
     outputs = {
         "gfx_sprite_tiles.bin": b"".join(encode_tile(t) for t in sprite_tiles),
         "gfx_menu_bits.bin": b"".join(encode_tile(t) for t in menu_bits()),
+        "gfx_intro_trails.bin": b"".join(encode_tile(t) for t in intro_trails()),
+        "gfx_menu_fonts.bin": b"".join(encode_tile(t) for t in menu_fonts(font)),
         "gfx_common_tiles.bin": b"".join(encode_tile(t) for t in common),
         "gfx_title_map.bin": bytes(title_map),
         "gfx_ending_map.bin": ending_map,
@@ -434,9 +460,9 @@ def write_header(sizes, stages, set_names, menu_maps):
     L.append("// ---- Common background tiles (absolute VRAM indices)")
     L.append(f"#define TILE_FONT               {BG_BASE}")
     L.append(f'#define GFX_FONT_CHARS          "{FONT_CHARS}"')
-    L.append("// The font is colour 5. Drawn with TILE_USE_SPRITE_PALETTE it takes sprite")
-    L.append("// colour 5 instead: yellow, used for the menu's chosen row.")
-    L.append("#define GFX_TEXT_INDEX          5")
+    L.append("// The menu loads gfx_menu_fonts_bin too: the same characters on a bar, for the")
+    L.append("// chosen row, and then in cyan, for the labels.")
+    L.append(f"#define GFX_FONT_TILES          {FONT_TILES}")
     L.append(f"#define TILE_BLANK              {BG_BASE + FONT_CHARS.index(' ')}")
     L.append(f"#define TILE_DIGIT_0            {BG_BASE + FONT_CHARS.index('0')}")
     L.append(f"#define TILE_LETTER_A           {BG_BASE + FONT_CHARS.index('A')}")
@@ -490,7 +516,7 @@ def write_header(sizes, stages, set_names, menu_maps):
     L.append(f"static const unsigned char * const MenuMap[{len(menu_maps)}] = {{ {row('map', '', menu_maps)} }};")
     L.append(f"static const unsigned char MenuMapBank[{len(menu_maps)}] = {{ {row('map', '_bank', menu_maps)} }};")
     L.append("// gfx_menu_bits_bin: a pip that is lit, one that is not, then a sample of each")
-    L.append("// kind of trail, GFX_SAMPLE_W tiles long.")
+    L.append("// kind of trail, GFX_SAMPLE_W tiles long, and an arrow up and to the right.")
     L.append(f"#define GFX_SAMPLE_W            {MENU_SAMPLE_W}")
     L.append("")
     L.append("// ---- Arenas (see tools/arenas.py)")

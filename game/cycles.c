@@ -55,6 +55,22 @@ static unsigned char outlook(const unsigned char *p, unsigned char dir) {
     return 1 + run + (a > b ? a : b);
 }
 
+// CPU cycle i goes after the nearest cycle still racing, whoever rides it: the
+// rivals are rivals of each other too. At equal distance, another rival first.
+static void choose_prey(unsigned char i) {
+    static unsigned char k, d, best;
+    static signed char v;
+    best = 255;
+    for (k = NumCyc; k--; ) {
+        if (k == i || !CycAlive[k]) continue;
+        v = CycNX[k] - CycNX[i];
+        d = v < 0 ? -v : v;
+        v = CycNY[k] - CycNY[i];
+        d += v < 0 ? -v : v;
+        if (d < best) { best = d; Prey[i] = k; }
+    }
+}
+
 // ---- Temperaments. Where a CPU cycle of each type would like to be:
 //   STRIKER   comes straight for you
 //   SPRINTER  heads for a point well in front of you and boosts to get there
@@ -67,7 +83,11 @@ static unsigned char wish(unsigned char i) {
     static const signed char AheadX[4] = {6, 0, -6, 0}, AheadY[4] = {0, 6, 0, -6};
     static signed char dx, dy, along, across;
     static unsigned char prey, d, t, far;
-    prey = i ? 0 : 1;
+    prey = Prey[i];
+    if (!(CycCount[i] & 7) || !CycAlive[prey]) {
+        choose_prey(i);
+        prey = Prey[i];
+    }
     d = CycDir[i];
     t = CycType[i];
     if (t == TYPE_PULSER || !CycAlive[prey]) return 4;
@@ -92,9 +112,37 @@ static unsigned char wish(unsigned char i) {
 
 // The CPU plans its next move while it is still riding into a cell (see
 // think), so it looks around from the cell being entered, CycNX / CycNY.
+#define HAIRPIN 8               // cells
+#define ROOM    12              // cells a CPU cycle counts before it trusts a turn
+
+// How many free cells can be reached from this one, up to ROOM. They are marked
+// in Grid while counting and cleaned up after.
+static unsigned char *RoomAt[ROOM];
+
+static unsigned char room(unsigned char *p) {
+    static unsigned char **from, **to;
+    static unsigned char count;
+    if (*p != CELL_FLOOR) return 0;
+    *p = CELL_WALL;
+    RoomAt[0] = p;
+    from = RoomAt;
+    to = RoomAt + 1;
+    count = 1;
+    while (from != to) {
+        p = *from++;
+        ++p;                   if (*p == CELL_FLOOR) { *p = CELL_WALL; *to++ = p; if (++count == ROOM) break; }
+        p += ARENA_STRIDE - 1; if (*p == CELL_FLOOR) { *p = CELL_WALL; *to++ = p; if (++count == ROOM) break; }
+        p -= ARENA_STRIDE + 1; if (*p == CELL_FLOOR) { *p = CELL_WALL; *to++ = p; if (++count == ROOM) break; }
+        p -= ARENA_STRIDE - 1; if (*p == CELL_FLOOR) { *p = CELL_WALL; *to++ = p; if (++count == ROOM) break; }
+    }
+    while (to != RoomAt) *(*--to) = CELL_FLOOR;
+    return count;
+}
+
 static unsigned char ai_pick(unsigned char i) {
     static const unsigned char *p;
-    static unsigned char d, dl, dr, f, l, r, w;
+    static unsigned char d, dl, dr, f, l, r, w, tight, best, k;
+    static unsigned char *here;
     d = CycDir[i];
     dl = (d + 3) & 3;
     dr = (d + 1) & 3;
@@ -102,12 +150,18 @@ static unsigned char ai_pick(unsigned char i) {
     f = outlook(p, d);
     CycBoost[i] = CycType[i] == TYPE_SPRINTER && f > 11 && CycEnergy[i] > 60;
     if ((CycCount[i] & 1) && f > 10) return d;      // open road: look to the sides every other cell
+    // Two turns the same way close together make a hairpin, and a cycle that
+    // goes into one ends up shut in by its own trail: never for the hunt's sake.
+    tight = 4;
+    if ((unsigned char)(CycCount[i] - TurnAt[i]) < HAIRPIN)
+        tight = (d + d - TurnSide[i]) & 3;
     l = outlook(p, dl);
     r = outlook(p, dr);
     if (CycType[i] == TYPE_PULSER && f > 3 && (!l || !r)) f += 6;   // stay along the wall
     if (f) f += 2;                                  // no needless turns
     if ((i || OptCpu) && (rnd() & 7) < Hunt) {
         w = wish(i);
+        if (w == tight) w = 4;
         if (w == d)                  { if (f > 5) f += 8; }
         else if (w == dl && l > 5)   l += 8;
         else if (w == dr && r > 5)   r += 8;
@@ -115,9 +169,21 @@ static unsigned char ai_pick(unsigned char i) {
         if (rnd() & 1) { if (l > 8) l += 8; }
         else           { if (r > 8) r += 8; }
     }
-    if (l > f && (l > r || (l == r && (rnd() & 1)))) return dl;
-    if (r > f) return dr;
-    return d;
+    w = d;
+    if (l > f && (l > r || (l == r && (rnd() & 1)))) w = dl;
+    else if (r > f) w = dr;
+    if (w == d) return d;
+    // About to turn: not into a dead end if another way has more room.
+    here = Grid + CELL(CycNX[i], CycNY[i]);
+    best = room(here + DirStep[w]);
+    if (best == ROOM) return w;
+    k = w;
+    for (f = 0; f < 4; f++) {
+        if (f == k || f == ((d + 2) & 3)) continue;
+        l = room(here + DirStep[f]);
+        if (l > best) { best = l; w = f; }
+    }
+    return w;
 }
 
 static void tail_push(unsigned char i, unsigned int cell) {
@@ -172,7 +238,7 @@ static void start_round(void) {
         Hunt = lv->hunt;
         NumCyc = lv->count + 1;
         CycType[0] = OptType[0];
-        CycHuman[0] = 1;
+        CycHuman[0] = !Demo;
         for (i = 1; i < NumCyc; i++) {
             CycType[i] = lv->type[i - 1];
             CycHuman[i] = 0;
@@ -220,6 +286,9 @@ static void start_round(void) {
         }
         CycStep[i] = 0;
         CycAlive[i] = 1;
+        Prey[i] = i ? 0 : 1;
+        TurnSide[i] = CycDir[i];
+        TurnAt[i] = 0;
         CycBoom[i] = 0;
         CycCount[i] = 0;
         CycJump[i] = 0;
@@ -259,7 +328,7 @@ static void start_round(void) {
     apply_scroll();
     draw_arena();
     draw_hud();
-    message("READY!");
+    message(Demo ? "PRESS BUTTON 1" : "READY!");
     music_play(SONG_GAME);
     SMS_displayOn();
     State = ST_READY;
@@ -389,8 +458,35 @@ static unsigned char ai_jump(unsigned char i) {
     } else if ((rnd() & 3) == 0) {
         return 0;                                   // sometimes turn instead
     }
-    if (l && r) return 1 + (rnd() & 1);
-    return l ? 1 : 2;
+    // Look at where it would land: the side with the longer way ahead.
+    if (l) l = 1 + free_run(Grid + CELL(fx + DirCX[dl], fy + DirCY[dl]), d);
+    if (r) r = 1 + free_run(Grid + CELL(fx + DirCX[dr], fy + DirCY[dr]), d);
+    if (cell_free(fx, fy) && l < 6 && r < 6) return 0;
+    if (l < 3 && r < 3) return 0;
+    if (l == r) return 1 + (rnd() & 1);
+    return l > r ? 1 : 2;
+}
+
+// While CPU cycle i thinks, the cell each other cycle is about to enter (the one
+// it has planned, or the one ahead) counts as taken: it swerves instead of meeting them head-on.
+static unsigned int Marked[MAX_CYC];
+static unsigned char MarkedCount;
+
+static void mark_heads(unsigned char i) {
+    static unsigned char k;
+    static unsigned int cell;
+    MarkedCount = 0;
+    for (k = 0; k < NumCyc; k++) {
+        if (k == i || !CycAlive[k]) continue;
+        cell = CELL(CycNX[k], CycNY[k]) + DirStep[CycThought[k] ? CycWant[k] : CycDir[k]];
+        if (Grid[cell] != CELL_FLOOR) continue;
+        Grid[cell] = CELL_WALL;
+        Marked[MarkedCount++] = cell;
+    }
+}
+
+static void unmark_heads(void) {
+    while (MarkedCount) Grid[Marked[--MarkedCount]] = CELL_FLOOR;
 }
 
 // A CPU cycle plans its next move a few frames before it reaches the cell
@@ -400,7 +496,15 @@ static void think(unsigned char i) {
     unsigned char jump = 0;
     if (CycleTypes[CycType[i]].jump) jump = ai_jump(i);
     CycJump[i] = jump;
-    if (!jump) CycWant[i] = ai_pick(i);
+    if (!jump) {
+        mark_heads(i);
+        CycWant[i] = ai_pick(i);
+        unmark_heads();
+        if (CycWant[i] != CycDir[i]) {
+            TurnSide[i] = CycDir[i];                // the heading it had before
+            TurnAt[i] = CycCount[i];
+        }
+    }
 }
 
 // Every cycle that is at a cell centre sets off for its next cell.

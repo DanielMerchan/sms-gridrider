@@ -75,14 +75,14 @@ static void goto_xy(unsigned char x, unsigned char y) {
 
 static void print_at(unsigned char x, unsigned char y, const char *s) {
     // The tile is built in a volatile int on purpose: with a plain
-    // "TILE_FONT + i" SDCC 4.5.0 emits "inc h" without clearing h first,
+    // "TextFont + i" SDCC 4.5.0 emits "inc h" without clearing h first,
     // which sets stray flip bits on the glyphs.
     volatile unsigned int tile;
     unsigned char i;
     while (*s) {
         for (i = 0; FontChars[i] && FontChars[i] != *s; i++) {}
         if (!FontChars[i]) i = 0;
-        tile = TILE_FONT;
+        tile = TextFont;
         tile += i;
         tile |= TextAttr;
         goto_xy(x++, y);
@@ -99,11 +99,20 @@ static void print_centred(unsigned char y, const char *s) {
 
 static void print_digit(unsigned char x, unsigned char y, unsigned char n) {
     volatile unsigned int tile;
-    tile = TILE_DIGIT_0;
+    tile = TextFont + (TILE_DIGIT_0 - TILE_FONT);
     tile += n;
     tile |= TextAttr;
     goto_xy(x, y);
     SMS_setTile(tile);
+}
+
+// 1 to 19, from the left.
+static void print_number(unsigned char x, unsigned char y, unsigned char n) {
+    if (n > 9) {
+        print_digit(x++, y, 1);
+        n -= 10;
+    }
+    print_digit(x, y, n);
 }
 
 static void fill_screen_row(unsigned char y, unsigned int tile) {
