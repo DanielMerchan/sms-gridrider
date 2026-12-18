@@ -11,7 +11,14 @@ Gridrider is inspired by **Zona 0** (Topo Soft, 1991), my favourite game as a
 child on the Amstrad CPC. It is a tribute written from scratch, not a port: see
 [Credits](#credits).
 
-![Level 6: Fortress, against a tank and a hopper; the diamond on the right edge marks the one that is off the screen](resources/screenshot.png)
+**Version 1.0 is out.** Download it free from
+[itch.io](https://retrocodecats.itch.io/gridrider) or from this repository's
+[Releases](https://github.com/DanielMerchan/sms-gridrider/releases), and
+watch the [trailer on YouTube](https://www.youtube.com/watch?v=5GurpgH-n3M).
+The ROM runs on a Master System through a flashcart, or in any Master System
+emulator.
+
+![The Fortress arena, against a tank and a hopper; the diamond on the right edge marks the one that is off the screen](resources/screenshot.png)
 
 ![Title screen](resources/title.png)
 
@@ -324,8 +331,10 @@ another hue: one picture serves every colour.
 
 Made by **RetroCodeCats**: two cats and one unpaid programmer.
 
-- **Download:** [retrocodecats.itch.io](https://retrocodecats.itch.io/)
-- **Videos:** [YouTube](https://www.youtube.com/@retrocodecats)
+- **Download:** [Gridrider on itch.io](https://retrocodecats.itch.io/gridrider),
+  or the zip in [Releases](https://github.com/DanielMerchan/sms-gridrider/releases)
+- **Trailer:** [YouTube](https://www.youtube.com/watch?v=5GurpgH-n3M), and more
+  videos on the [channel](https://www.youtube.com/@retrocodecats)
 - **Development diary:** [Instagram](https://www.instagram.com/retrocodecats/)
 - **Everything else:** [RetroCats Universe](https://linktr.ee/retrocatsuniverse)
 
