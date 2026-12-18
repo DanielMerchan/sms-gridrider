@@ -313,8 +313,6 @@ another hue: one picture serves every colour.
 
 ## Limits and known gaps
 
-- Not tried on a real console yet.
-
 - The music is simple three-voice PSG with plucked envelopes and a noise
   drum track; sound effects briefly cut the third voice and the drums.
 - Versus arenas are limited to one screen: there is one camera, so two
