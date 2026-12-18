@@ -325,6 +325,17 @@ another hue: one picture serves every colour.
 - Wall heights are tuned to the tile budget: taller blocks or near walls
   overlap more floor cells and overflow VRAM.
 
+## Releases
+
+Every version has a tag (`v1.0`), a branch for fixes to it (`release/1.0`) and a
+page in [Releases](https://github.com/DanielMerchan/sms-gridrider/releases) with
+the zip to download. To build a released version: `git checkout v1.0`, then
+`./game/build.sh`.
+
+| Version | Date | What is in it | Download |
+|---------|------|---------------|----------|
+| 1.0 | 18 December 2026 | First release: a 12-level campaign against five kinds of rival, VS CPU and 2 player versus. Tested on a real Master System. | [v1.0](https://github.com/DanielMerchan/sms-gridrider/releases/tag/v1.0) |
+
 ## Download and follow
 
 Made by **RetroCodeCats**: two cats and one unpaid programmer.
